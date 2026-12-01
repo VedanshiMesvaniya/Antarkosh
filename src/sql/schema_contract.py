@@ -95,9 +95,9 @@ def contract_active(db_id: str) -> bool:
     try:
         if contract_mode(db_id) != "apply":
             return False
-        from src.sql.prompt_builder import get_raw_relationships
+        from src.sql.prompt_builder import get_approved_relationships
 
-        return bool(trusted_edges(get_raw_relationships(db_id)))
+        return bool(trusted_edges(get_approved_relationships(db_id)))
     except Exception as exc:  # noqa: BLE001
         logger.debug("Schema contract state unreadable for %s: %s", db_id, exc)
         return False
@@ -286,6 +286,54 @@ class FilterRoute:
     hint_lines: tuple[str, ...] = ()  # ``- a.col -> b.col`` for a route read from join_paths.json (a direct join is shown by the prompt already)
 
 
+def _policy_bridge_route(
+    start: str,
+    goal: str,
+    rels: Iterable[dict[str, Any]] | None,
+    available: set[str],
+    max_hops: int = 4,
+) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """Shortest path over ``rels`` that uses at least one ``CONFIRMED`` policy join (when ``join_paths.json`` is older)."""
+    policy_pairs: set[frozenset[str]] = set()
+    adj: dict[str, list[tuple[str, str, str]]] = {}
+    for r in rels or ():
+        if not isinstance(r, dict):
+            continue
+        frm = str(r.get("from_table") or "").lower().rsplit(".", 1)[-1]
+        to = str(r.get("to_table") or "").lower().rsplit(".", 1)[-1]
+        fcol = str(r.get("from_column") or "").lower()
+        tcol = str(r.get("to_column") or "").lower()
+        if not (frm and to and fcol and tcol) or frm == to or frm not in available or to not in available:
+            continue
+        if to == "users" and fcol in _AUDIT_COLUMNS:
+            continue
+        adj.setdefault(frm, []).append((to, f"{frm}.{fcol}", f"{to}.{tcol}"))
+        adj.setdefault(to, []).append((frm, f"{to}.{tcol}", f"{frm}.{fcol}"))
+        if r.get("source") == "policy_confirmed_join_paths" and str(r.get("confidence", "")).upper() == "CONFIRMED":
+            policy_pairs.add(frozenset((frm, to)))
+    if not policy_pairs:
+        return None
+    queue: list[tuple[str, list[str], list[str], bool]] = [(start, [start], [], False)]
+    visited: set[tuple[str, bool]] = {(start, False)}
+    while queue:
+        node, path, hints, used_policy = queue.pop(0)
+        if len(path) - 1 >= max_hops:
+            continue
+        for nxt, src_col, dst_col in sorted(adj.get(node, ())):
+            if nxt in path:
+                continue
+            now_policy = used_policy or (frozenset((node, nxt)) in policy_pairs)
+            new_path = [*path, nxt]
+            new_hints = [*hints, f"- {src_col} -> {dst_col}"]
+            if nxt == goal and now_policy:
+                return tuple(new_path), tuple(new_hints)
+            state = (nxt, now_policy)
+            if state not in visited:
+                visited.add(state)
+                queue.append((nxt, new_path, new_hints, now_policy))
+    return None
+
+
 def plan_filter_route(
     entities: Sequence[str],
     places: Mapping[str, int],
@@ -300,10 +348,11 @@ def plan_filter_route(
     """The shortest approved route from an entity table to a table that holds a country/region/location/address column.
 
     ``entities`` are the tables the question names; ``places`` maps tables to 0 (holds a country) or 1 (region, location, address).
-    A route is a direct approved relationship, or a ``join_paths.json`` route that is convincing and not a sibling route. Every table
-    of it must exist in ``available``. A table that holds a country always beats one that only holds an address; then fewer joins,
-    then the better route score, then names. None when the entity already holds the country itself, when there is no approved
-    route, or when the route would add more than ``max_add`` tables. Nothing is guessed, and no data is read. Pure.
+    A route is a direct approved relationship, a ``join_paths.json`` route that is convincing and not a sibling route, or a short
+    approved route backed by a ``CONFIRMED`` policy join. Every table of it must exist in ``available``. A table that holds a
+    country always beats one that only holds an address; then fewer joins, then the better route score, then names. None when
+    the entity already holds the country itself, when there is no approved route, or when the route would add more than
+    ``max_add`` tables. Nothing is guessed, and no data is read. Pure.
     """
     try:
         ents = [e for e in dict.fromkeys(str(e).lower() for e in entities) if e]
@@ -328,11 +377,14 @@ def plan_filter_route(
                     tables, hints, score = (e, f), (), 1.0
                 else:
                     route = index.best(e, f) if index is not None else None
-                    if route is None or route.score < MIN_ROUTE_SCORE or route.shape in EXCLUDED_SHAPES:
-                        continue
-                    if any(t not in exist for t in route.tables):
-                        continue
-                    tables, hints, score = route.tables, tuple(f"- {a} -> {b}" for a, b in route.steps), route.score
+                    if route is not None and route.score >= MIN_ROUTE_SCORE and route.shape not in EXCLUDED_SHAPES and all(t in exist for t in route.tables):
+                        tables, hints, score = route.tables, tuple(f"- {a} -> {b}" for a, b in route.steps), route.score
+                    else:
+                        policy_route = _policy_bridge_route(e, f, rels, exist)
+                        if policy_route is None:
+                            continue
+                        tables, hints = policy_route
+                        score = 0.95
                 add = tuple(t for t in tables if t not in have)
                 if len(add) > max_add:
                     continue

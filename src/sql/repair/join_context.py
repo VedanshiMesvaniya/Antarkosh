@@ -65,12 +65,12 @@ def build_repair_join_context(
             if line not in lines and len(lines) < max_lines:
                 lines.append(line)
 
-        # 1. Declared / inferred relationships. Conditions between two tables of the failed SQL come first.
-        from src.sql.prompt_builder import get_raw_relationships
+        # 1. Declared / inferred relationships plus confirmed policy joins. Conditions between two tables of the failed SQL come first.
+        from src.sql.prompt_builder import get_approved_relationships
 
         edges: list[tuple[int, str, str]] = []
         seen_edges: set[tuple[str, str]] = set()
-        for rel in get_raw_relationships(db_id) or []:
+        for rel in get_approved_relationships(db_id) or []:
             ft, fc = str(rel.get("from_table", "")).lower(), str(rel.get("from_column", ""))
             tt, tc = str(rel.get("to_table", "")).lower(), str(rel.get("to_column", ""))
             if not (ft and fc and tt and tc) or ft == tt or ft not in in_focus or tt not in in_focus:

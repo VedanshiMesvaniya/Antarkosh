@@ -44,6 +44,7 @@ from src.sql.prompt_builder import (
     get_scoped_readability_rules,
     load_glossary,
     load_relationships,
+    merge_approved_relationships,
 )
 from src.sql.registry import get_connection, get_database
 from src.sql.request_context import build_request_context
@@ -121,7 +122,8 @@ class SQLRetriever:
         self._relationships = load_relationships(self.db_id)
         self._pattern_learner = PatternLearner(db_id=self.db_id)
         self._confidence_scorer = ConfidenceScorer()
-        self._result_validator = ResultValidator(get_raw_behavioral_atlas(self.db_id) or {}, relationships=get_raw_relationships(self.db_id))
+        approved_rels = merge_approved_relationships(get_raw_relationships(self.db_id), self.db_id)
+        self._result_validator = ResultValidator(get_raw_behavioral_atlas(self.db_id) or {}, relationships=approved_rels)
         self.last_infra_error: str | None = None
         self.last_query_status: str | None = None
         self.last_cot_plan: str | None = None

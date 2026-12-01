@@ -1,18 +1,19 @@
-"""Read bounded, static column-value policy definitions from local procedure scripts.
+"""Read bounded, static column-value and join-path policy definitions from local scripts.
 
 Some databases keep useful application knowledge in a procedure such as
-``Policy_GetColumnValueMappings``, or (the common client form) in a read-only view
-``policy_column_value_mappings`` made of literal rows.  A sync already reads local
-``procedures/*.sql`` files as *text*, but it must never execute them: a policy script can
-also contain administrative procedures that query live rows.  This module recognizes only
-the literal rows of those two specifically named objects: a ``FROM (VALUES ...)`` table, or
-``SELECT 'a', 'b' ... UNION ALL SELECT ...`` literal selects.  It never opens a database
-connection and never evaluates SQL.  Only the one named view is read, never the other
-``policy_*`` views of the same file.
+``Policy_GetColumnValueMappings``, or (the common client form) in read-only views
+``policy_column_value_mappings`` and ``policy_confirmed_join_paths`` made of literal
+rows.  A sync already reads local ``procedures/*.sql`` files as *text*, but it must
+never execute them: a policy script can also contain administrative procedures that
+query live rows.  This module recognizes only the literal rows of those specifically
+named objects: a ``FROM (VALUES ...)`` table, or ``SELECT 'a', 'b' ... UNION ALL SELECT ...``
+literal selects.  It never opens a database connection and never evaluates SQL.  Other
+``policy_*`` views (such as ``policy_join_paths`` or ``policy_global_rules``) are left
+ignored.
 
 The resulting small metadata records are validated against the generated catalog and
-are saved beside the existing generated column hints.  The prompt builder can then
-use a query-relevant subset as SQL-generation guidance.
+are saved beside the existing generated column hints.  The prompt builder and approved
+relationship graph can then use them without touching ``schema/relationships.json``.
 """
 
 from __future__ import annotations
@@ -24,20 +25,30 @@ from src.sql.mining.catalog_index import CatalogIndex
 from src.sql.sa.routines import Routine
 
 POLICY_MAPPINGS_KEY = "policy_mappings"
+POLICY_JOINS_KEY = "policy_joins"
 POLICY_PROCEDURE = "policy_getcolumnvaluemappings"
 POLICY_VIEW = "policy_column_value_mappings"
+POLICY_JOIN_VIEW = "policy_confirmed_join_paths"
 MAX_POLICY_ROWS = 500
+MAX_POLICY_JOINS = 500
 MAX_FIELD_CHARS = 1_200
 _VALUES_START = re.compile(r"\bFROM\s*\(\s*VALUES\b", re.IGNORECASE)
 _POLICY_NAME = re.compile(r"[^a-z0-9]+")
 _CONFIDENCE = frozenset({"CONFIRMED", "INFERRED", "UNRESOLVED"})
-_VIEW_HEADER = re.compile(
-    r"\bCREATE\s+(?:OR\s+(?:REPLACE|ALTER)\s+)?(?:ALGORITHM\s*=\s*\w+\s+)?(?:DEFINER\s*=\s*\S+\s+)?(?:SQL\s+SECURITY\s+\w+\s+)?"
-    r"VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?[\[\]\w\"`.$#@]*?" + re.escape(POLICY_VIEW) + r"[\]\"`]*",
-    re.IGNORECASE,
-)
 _GO_LINE = re.compile(r"[ \t]*GO[ \t]*(?:\n|$)", re.IGNORECASE)
 _SELECT_ITEM = re.compile(r"(?:N)?'((?:''|[^'])*)'(?:\s+AS\s+[\w`\"\[\]]+)?", re.IGNORECASE | re.DOTALL)
+
+
+def _view_header_re(view_name: str) -> re.Pattern[str]:
+    return re.compile(
+        r"\bCREATE\s+(?:OR\s+(?:REPLACE|ALTER)\s+)?(?:ALGORITHM\s*=\s*\w+\s+)?(?:DEFINER\s*=\s*\S+\s+)?(?:SQL\s+SECURITY\s+\w+\s+)?"
+        r"VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?[\[\]\w\"`.$#@]*?" + re.escape(view_name) + r"[\]\"`]*\b",
+        re.IGNORECASE,
+    )
+
+
+_VIEW_HEADER = _view_header_re(POLICY_VIEW)
+_JOIN_VIEW_HEADER = _view_header_re(POLICY_JOIN_VIEW)
 
 
 def _normalized_name(value: str) -> str:
@@ -203,9 +214,9 @@ def _select_row_fields(select_text: str) -> list[str] | None:
     return fields if len(fields) == 7 else None
 
 
-def _view_row_fields(definition: str) -> Iterable[list[str]]:
-    """Seven-field rows of the ``policy_column_value_mappings`` view, whichever literal form it uses."""
-    for header in _VIEW_HEADER.finditer(definition):
+def _view_row_fields(definition: str, header_re: re.Pattern[str] = _VIEW_HEADER) -> Iterable[list[str]]:
+    """Seven-field rows of the named policy view, whichever literal form it uses."""
+    for header in header_re.finditer(definition):
         end = _statement_end(definition, header.end())
         statement = definition[header.end():end]
         as_match = re.search(r"\bAS\b", statement, re.IGNORECASE)
@@ -232,19 +243,23 @@ def is_policy_view_script(routine: Routine) -> bool:
     return all(member.lower().strip("[]\"`").rsplit(".", 1)[-1].startswith("policy_") for member in routine.members)
 
 
-def _is_mapping_policy(routine: Routine) -> bool:
+def _defines_policy_target(routine: Routine, *target_names: str) -> bool:
     if routine.source != "folder" or not routine.definition:
         return False
     members = tuple(_normalized_name(member) for member in routine.members)
-    targets = (_normalized_name(POLICY_PROCEDURE), _normalized_name(POLICY_VIEW))
+    targets = tuple(_normalized_name(name) for name in target_names)
     if any(target in member for member in members for target in targets):
         return True
     normalized = _normalized_name(routine.definition)
     return any(target in normalized for target in targets)
 
 
+def _is_mapping_policy(routine: Routine) -> bool:
+    return _defines_policy_target(routine, POLICY_PROCEDURE, POLICY_VIEW)
+
+
 def extract_policy_mappings(routines: Iterable[Routine], catalog: CatalogIndex | None) -> list[dict[str, str]]:
-    """Extract catalog-backed records from the static local policy mapping procedure.
+    """Extract catalog-backed records from the static local policy mapping procedure or view.
 
     ``UNRESOLVED`` rows are retained in the sync artifact for transparency but are
     deliberately excluded later when a prompt is built.  Unknown tables/columns and
@@ -259,7 +274,7 @@ def extract_policy_mappings(routines: Iterable[Routine], catalog: CatalogIndex |
             continue
         all_rows: list[list[str]] = []
         if _VIEW_HEADER.search(routine.definition):
-            all_rows.extend(_view_row_fields(routine.definition))  # the named view only, never the other policy_* views
+            all_rows.extend(_view_row_fields(routine.definition, _VIEW_HEADER))
         else:  # the procedure form: every literal VALUES table of the script, as before
             for body in _values_bodies(routine.definition):
                 all_rows.extend(f for f in (_row_fields(r) for r in _top_level_rows(body)) if f is not None)
@@ -286,7 +301,66 @@ def extract_policy_mappings(routines: Iterable[Routine], catalog: CatalogIndex |
             if len(rows) >= MAX_POLICY_ROWS:
                 return rows
     return rows
-    return rows
 
 
-__all__ = ["MAX_POLICY_ROWS", "POLICY_MAPPINGS_KEY", "POLICY_PROCEDURE", "POLICY_VIEW", "extract_policy_mappings", "is_policy_view_script"]
+def extract_policy_joins(routines: Iterable[Routine], catalog: CatalogIndex | None) -> list[dict[str, str]]:
+    """Extract explicitly ``CONFIRMED``, catalog-valid joins from ``policy_confirmed_join_paths``.
+
+    Only static literal rows of ``policy_confirmed_join_paths`` are read. ``policy_join_paths``
+    is deliberately ignored; inferred, unresolved, self-referential, duplicate, or unknown
+    table/column rows are discarded.
+    """
+    if catalog is None:
+        return []
+    joins: list[dict[str, str]] = []
+    seen: set[tuple[tuple[str, str], tuple[str, str]]] = set()
+    for routine in routines:
+        if not _defines_policy_target(routine, POLICY_JOIN_VIEW) or not routine.definition:
+            continue
+        if not _JOIN_VIEW_HEADER.search(routine.definition):
+            continue
+        for fields in _view_row_fields(routine.definition, _JOIN_VIEW_HEADER):
+            from_table_raw, from_col_raw, to_table_raw, to_col_raw, confidence, evidence, query_hint = fields
+            if confidence.upper() != "CONFIRMED":
+                continue
+            from_table = catalog.resolve_table(from_table_raw)
+            to_table = catalog.resolve_table(to_table_raw)
+            if from_table is None or to_table is None or from_table == to_table:
+                continue
+            from_col = from_col_raw.strip().lower()
+            to_col = to_col_raw.strip().lower()
+            if not catalog.has_column(from_table, from_col) or not catalog.has_column(to_table, to_col):
+                continue
+            left = (from_table.lower(), from_col)
+            right = (to_table.lower(), to_col)
+            pair_key = (left, right) if left <= right else (right, left)
+            if pair_key in seen:
+                continue
+            seen.add(pair_key)
+            joins.append({
+                "from_table": from_table,
+                "from_column": from_col,
+                "to_table": to_table,
+                "to_column": to_col,
+                "confidence": "CONFIRMED",
+                "evidence": evidence,
+                "query_hint": query_hint,
+                "source": routine.name,
+            })
+            if len(joins) >= MAX_POLICY_JOINS:
+                return joins
+    return joins
+
+
+__all__ = [
+    "MAX_POLICY_JOINS",
+    "MAX_POLICY_ROWS",
+    "POLICY_JOINS_KEY",
+    "POLICY_JOIN_VIEW",
+    "POLICY_MAPPINGS_KEY",
+    "POLICY_PROCEDURE",
+    "POLICY_VIEW",
+    "extract_policy_joins",
+    "extract_policy_mappings",
+    "is_policy_view_script",
+]

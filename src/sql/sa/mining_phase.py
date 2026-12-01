@@ -29,7 +29,11 @@ from src.sql.mining.extractor import extract_routine_facts
 from src.sql.mining.splitter import split_statements
 from src.sql.sa.routines import Routine
 from src.sql.semantics.hints import HintsCollector, write_hints
-from src.sql.semantics.policy_mappings import extract_policy_mappings, is_policy_view_script
+from src.sql.semantics.policy_mappings import (
+    extract_policy_joins,
+    extract_policy_mappings,
+    is_policy_view_script,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -104,9 +108,14 @@ async def run_mining_phase(
     # In particular, no procedure is executed and live-database routines are not
     # eligible for this path.
     policy_mappings = extract_policy_mappings(routines, catalog)
-    if collector is not None or policy_mappings:
+    policy_joins = extract_policy_joins(routines, catalog)
+    if collector is not None or policy_mappings or policy_joins:
         try:
-            hints_doc = (collector or HintsCollector()).document(db_id, policy_mappings=policy_mappings)
+            hints_doc = (collector or HintsCollector()).document(
+                db_id,
+                policy_mappings=policy_mappings,
+                policy_joins=policy_joins,
+            )
             report["column_hints"] = {**hints_doc["stats"], "files": write_hints(db_id, hints_doc, databases_dir)}
         except Exception as exc:  # noqa: BLE001 - optional output: it can never fail the mining phase
             report["column_hints"] = {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}

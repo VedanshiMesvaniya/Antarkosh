@@ -9,6 +9,7 @@ Origin: extracted from src/stages/s12b_sql_retrieval.py (get_raw_relationships, 
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import datetime
 import json
 import logging
@@ -54,6 +55,92 @@ def get_raw_relationships(db_id: str = DEFAULT_DB_ID) -> list[dict[str, Any]]:
         except Exception:  # noqa: BLE001
             _RAW_RELATIONSHIPS_CACHE[normalized_id] = []
     return _RAW_RELATIONSHIPS_CACHE[normalized_id]
+
+
+def get_confirmed_policy_joins(db_id: str = DEFAULT_DB_ID) -> list[dict[str, Any]]:
+    """Return explicitly ``CONFIRMED`` policy joins from ``column_hints.json`` as approved relationship edges.
+
+    Never reads inferred or unresolved rows, and never modifies ``schema/relationships.json``.
+    """
+    normalized_id = (db_id or DEFAULT_DB_ID).strip()
+    try:
+        raw_joins = get_raw_column_hints(normalized_id).get("policy_joins") or []
+    except Exception:  # noqa: BLE001
+        return []
+    if not isinstance(raw_joins, list):
+        return []
+    edges: list[dict[str, Any]] = []
+    seen: set[tuple[tuple[str, str], tuple[str, str]]] = set()
+    for row in raw_joins:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("confidence", "")).upper() != "CONFIRMED":
+            continue
+        raw_from = str(row.get("from_table") or "").strip()
+        raw_to = str(row.get("to_table") or "").strip()
+        from_col = str(row.get("from_column") or "").strip().lower()
+        to_col = str(row.get("to_column") or "").strip().lower()
+        from_table = _bare_table_name(raw_from)
+        to_table = _bare_table_name(raw_to)
+        if not (from_table and from_col and to_table and to_col) or from_table == to_table:
+            continue
+        left = (from_table, from_col)
+        right = (to_table, to_col)
+        pair_key = (left, right) if left <= right else (right, left)
+        if pair_key in seen:
+            continue
+        seen.add(pair_key)
+        entry: dict[str, Any] = {
+            "from_table": from_table,
+            "from_column": from_col,
+            "to_table": to_table,
+            "to_column": to_col,
+            "confidence": "CONFIRMED",
+            "source": "policy_confirmed_join_paths",
+            "policy_source": str(row.get("source") or ""),
+            "evidence": str(row.get("evidence") or ""),
+            "query_hint": str(row.get("query_hint") or ""),
+        }
+        if "." in raw_from:
+            entry["from_schema"] = raw_from.rsplit(".", 1)[0].strip("[]`\"").lower()
+        if "." in raw_to:
+            entry["to_schema"] = raw_to.rsplit(".", 1)[0].strip("[]`\"").lower()
+        edges.append(entry)
+    return edges
+
+
+def merge_approved_relationships(base: Iterable[dict[str, Any]] | None, db_id: str = DEFAULT_DB_ID) -> list[dict[str, Any]]:
+    """Merge ``base`` approved edges with explicitly ``CONFIRMED`` policy joins (in-memory only)."""
+    normalized_id = (db_id or DEFAULT_DB_ID).strip()
+    merged = list(base or ())
+    policy_edges = get_confirmed_policy_joins(normalized_id)
+    if not policy_edges:
+        return merged
+    seen: set[tuple[tuple[str, str], tuple[str, str]]] = set()
+    for rel in merged:
+        if not isinstance(rel, dict):
+            continue
+        ft = _bare_table_name(rel.get("from_table") or "")
+        fc = str(rel.get("from_column") or "").strip().lower()
+        tt = _bare_table_name(rel.get("to_table") or "")
+        tc = str(rel.get("to_column") or "").strip().lower()
+        if ft and fc and tt and tc:
+            left, right = (ft, fc), (tt, tc)
+            seen.add((left, right) if left <= right else (right, left))
+    for edge in policy_edges:
+        left = (edge["from_table"], edge["from_column"])
+        right = (edge["to_table"], edge["to_column"])
+        pair_key = (left, right) if left <= right else (right, left)
+        if pair_key not in seen:
+            seen.add(pair_key)
+            merged.append(edge)
+    return merged
+
+
+def get_approved_relationships(db_id: str = DEFAULT_DB_ID) -> list[dict[str, Any]]:
+    """Return ``relationships.json`` edges plus explicitly ``CONFIRMED`` policy joins (in-memory only)."""
+    normalized_id = (db_id or DEFAULT_DB_ID).strip()
+    return merge_approved_relationships(get_raw_relationships(normalized_id), normalized_id)
 
 
 def clear_raw_relationships_cache(db_id: str | None = None) -> None:
@@ -1023,7 +1110,7 @@ Schema:
     system_prompt += _soft_delete_block(db_id, query, shown_tables, dialect)
     policy_mappings_text = _policy_mapping_block(db_id, query, shown_tables)
     system_prompt += policy_mappings_text
-    # With auto_country_guard_apply on: the country columns shown and the spellings (name, ISO codes) to match; "" otherwise.
+    # With auto_country_guard_apply on: candidate country columns, verified-route requirement, and any explicit policy storage mapping; "" otherwise.
     system_prompt += country_guard.country_filter_hint(db_id, query, {_bare_table_name(t) for t in shown_tables})
 
     if column_glossary:
@@ -1065,6 +1152,8 @@ Schema:
 # Re-export aliases for compatibility
 # ---------------------------------------------------------------------------
 _get_raw_relationships = get_raw_relationships
+_get_approved_relationships = get_approved_relationships
+_get_confirmed_policy_joins = get_confirmed_policy_joins
 _clear_raw_relationships_cache = clear_raw_relationships_cache
 _load_relationships = load_relationships
 _clear_relationships_cache = clear_relationships_cache

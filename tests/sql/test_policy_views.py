@@ -12,10 +12,18 @@ from pathlib import Path
 import pytest
 
 from src.sql import procedure_files as pf
+from src.sql import prompt_builder as pb
 from src.sql.mining.catalog_index import CatalogIndex
 from src.sql.sa import mining_phase as mp
 from src.sql.sa.routines import Routine
-from src.sql.semantics.policy_mappings import extract_policy_mappings, is_policy_view_script
+from src.sql.semantics.hints import HintsCollector
+from src.sql.semantics.policy_mappings import (
+    POLICY_JOINS_KEY,
+    _view_row_fields,
+    extract_policy_joins,
+    extract_policy_mappings,
+    is_policy_view_script,
+)
 
 TSQL_VIEWS = """/* header: the views are deployed by hand; GO; CREATE VIEW is only mentioned here */
 USE [DB]
@@ -63,7 +71,8 @@ def _catalog() -> CatalogIndex:
     catalog = CatalogIndex.from_document({
         "default_schema": "dbo",
         "tables": [
-            {"name": "gen_supplier_master", "qualified_name": "dbo.gen_supplier_master", "columns": [{"name": "country"}]},
+            {"name": "gen_supplier_master", "qualified_name": "dbo.gen_supplier_master", "columns": [{"name": "country"}, {"name": "corp_id"}]},
+            {"name": "gen_supplier_codes", "qualified_name": "dbo.gen_supplier_codes", "columns": [{"name": "supplier_code_id"}, {"name": "corp_id"}]},
             {"name": "gen_plant_master", "qualified_name": "dbo.gen_plant_master", "columns": [{"name": "country_name"}]},
         ],
     })
@@ -183,3 +192,104 @@ def test_a_realistic_sized_policy_file_is_read_quickly() -> None:
     start = time.monotonic()
     assert len(extract_policy_mappings([_script(text)], _catalog())) == 400
     assert time.monotonic() - start < 3
+
+
+# ------------------------------------------------------------------------------------------------ parser & confirmed joins
+
+
+def test_view_row_fields_yields_each_row_exactly_once() -> None:
+    rows = list(_view_row_fields(TSQL_VIEWS))
+    assert len(rows) == 3  # 2 catalog-valid + 1 unknown table; none yielded twice
+    union_rows = list(_view_row_fields(MYSQL_VIEWS))
+    assert len(union_rows) == 2
+
+
+CONFIRMED_JOINS_TSQL = """
+CREATE VIEW dbo.policy_join_paths AS
+SELECT m.a, m.b, m.c, m.d, m.e, m.f, m.g
+FROM (VALUES
+    (N'gen_supplier_master', N'corp_id', N'gen_plant_master', N'country_name', N'CONFIRMED', N'ignored view', N'must not be read')
+) AS m (a, b, c, d, e, f, g)
+GO
+CREATE VIEW dbo.policy_confirmed_join_paths AS
+SELECT m.from_table, m.from_column, m.to_table, m.to_column, m.confidence, m.evidence, m.query_hint
+FROM (VALUES
+    (N'gen_supplier_master', N'corp_id', N'gen_supplier_codes', N'supplier_code_id', N'CONFIRMED', N'owner-confirmed link', N'Join gen_supplier_master.corp_id = gen_supplier_codes.supplier_code_id.'),
+    (N'gen_supplier_master', N'corp_id', N'gen_supplier_codes', N'supplier_code_id', N'CONFIRMED', N'duplicate', N'duplicate row'),
+    (N'gen_supplier_codes', N'supplier_code_id', N'gen_supplier_master', N'corp_id', N'CONFIRMED', N'reverse duplicate', N'reverse duplicate'),
+    (N'gen_supplier_master', N'country', N'gen_plant_master', N'country_name', N'INFERRED', N'same name only', N'must be rejected'),
+    (N'gen_supplier_master', N'country', N'gen_plant_master', N'country_name', N'UNRESOLVED', N'unverified', N'must be rejected'),
+    (N'unknown_table', N'id', N'gen_supplier_codes', N'supplier_code_id', N'CONFIRMED', N'bad table', N'must be rejected'),
+    (N'gen_supplier_master', N'no_such_col', N'gen_supplier_codes', N'supplier_code_id', N'CONFIRMED', N'bad col', N'must be rejected'),
+    (N'gen_supplier_master', N'corp_id', N'gen_supplier_master', N'corp_id', N'CONFIRMED', N'self join', N'must be rejected')
+) AS m (from_table, from_column, to_table, to_column, confidence, evidence, query_hint)
+GO
+"""
+
+CONFIRMED_JOINS_UNION = """
+CREATE VIEW policy_confirmed_join_paths AS
+    SELECT 'gen_supplier_master' AS from_table, 'corp_id' AS from_column, 'gen_supplier_codes' AS to_table,
+           'supplier_code_id' AS to_column, 'CONFIRMED' AS confidence, 'owner-confirmed' AS evidence, 'Join them.' AS query_hint
+    UNION ALL
+    SELECT 'gen_supplier_master', 'country', 'gen_plant_master', 'country_name', 'INFERRED', 'guessed', 'drop me';
+"""
+
+
+def test_policy_confirmed_join_paths_accepts_only_confirmed_catalog_valid_rows() -> None:
+    joins = extract_policy_joins([_script(CONFIRMED_JOINS_TSQL)], _catalog())
+    assert len(joins) == 1
+    assert joins[0]["from_table"] == "dbo.gen_supplier_master"
+    assert joins[0]["from_column"] == "corp_id"
+    assert joins[0]["to_table"] == "dbo.gen_supplier_codes"
+    assert joins[0]["to_column"] == "supplier_code_id"
+    assert joins[0]["confidence"] == "CONFIRMED"
+
+    union_joins = extract_policy_joins([_script(CONFIRMED_JOINS_UNION)], _catalog())
+    assert len(union_joins) == 1 and union_joins[0]["to_column"] == "supplier_code_id"
+
+
+def test_hints_document_preserves_v1_without_policy_data_and_bumps_only_when_present() -> None:
+    v1 = HintsCollector().document("db_x")
+    assert v1["version"] == 1
+    assert "policy_mappings" not in v1 and POLICY_JOINS_KEY not in v1
+    assert "policy_joins" not in v1["stats"]
+
+    v2 = HintsCollector().document("db_x", policy_joins=[{"from_table": "a", "from_column": "id", "to_table": "b", "to_column": "a_id", "confidence": "CONFIRMED", "evidence": "e", "query_hint": "h", "source": "Policy_SP.sql"}])
+    assert v2["version"] == 2
+    assert v2["stats"]["policy_joins"] == 1 and len(v2[POLICY_JOINS_KEY]) == 1
+
+
+@pytest.mark.asyncio
+async def test_sync_writes_confirmed_policy_joins_and_merges_into_approved_graph_without_touching_relationships_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schema_dir = tmp_path / "policy_join_db" / "schema"
+    schema_dir.mkdir(parents=True)
+    schema_dir.joinpath("schema.json").write_text(json.dumps({
+        "default_schema": "dbo",
+        "tables": [
+            {"name": "gen_supplier_master", "qualified_name": "dbo.gen_supplier_master", "columns": [{"name": "country"}, {"name": "corp_id"}]},
+            {"name": "gen_supplier_codes", "qualified_name": "dbo.gen_supplier_codes", "columns": [{"name": "supplier_code_id"}, {"name": "corp_id"}]},
+            {"name": "gen_plant_master", "qualified_name": "dbo.gen_plant_master", "columns": [{"name": "country_name"}]},
+        ],
+    }), encoding="utf-8")
+    rel_file = schema_dir / "relationships.json"
+    rel_file.write_text('{"relationships": []}', encoding="utf-8")
+
+    report = await mp.run_mining_phase(
+        db_id="policy_join_db", engine_key="mssql", routines=[_script(TSQL_VIEWS + "\n" + CONFIRMED_JOINS_TSQL)],
+        databases_dir=tmp_path, collect_hints=False,
+    )
+    hints = json.loads((schema_dir / "column_hints.json").read_text(encoding="utf-8"))
+    assert report["column_hints"]["policy_joins"] == 1 == hints["stats"]["policy_joins"]
+    assert len(hints[POLICY_JOINS_KEY]) == 1
+    assert json.loads(rel_file.read_text(encoding="utf-8")) == {"relationships": []}  # relationships.json never overwritten
+
+    monkeypatch.setattr(pb, "get_raw_relationships", lambda db_id="policy_join_db": [])
+    monkeypatch.setattr(pb, "get_raw_column_hints", lambda db_id="policy_join_db": hints)
+    approved = pb.get_approved_relationships("policy_join_db")
+    assert len(approved) == 1
+    assert approved[0]["from_table"] == "gen_supplier_master"
+    assert approved[0]["to_table"] == "gen_supplier_codes"
+    assert approved[0]["source"] == "policy_confirmed_join_paths"
+    assert approved[0]["confidence"] == "CONFIRMED"

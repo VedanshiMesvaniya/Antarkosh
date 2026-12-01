@@ -128,3 +128,25 @@ def test_prompt_uses_relevant_static_mapping_but_not_unresolved_or_unrequested_s
     assert "UNRESOLVED policy" not in prompt
     assert "Legacy inactive status" not in prompt
     assert "never add an active/status filter unless the user explicitly asks" in prompt
+
+
+def test_policy_parser_never_executes_sql_even_when_script_contains_executable_looking_statements() -> None:
+    from src.sql.semantics.policy_mappings import extract_policy_joins
+
+    script = Routine(
+        schema="",
+        name="Policy_SP.sql",
+        kind="SCRIPT",
+        source="folder",
+        definition=(
+            "CREATE VIEW dbo.policy_column_value_mappings AS\n"
+            "SELECT m.a, m.b, m.c, m.d, m.e, m.f, m.g FROM (VALUES\n"
+            "  (N'gen_supplier_master', N'country', N'IND', N'India = IND', N'INFERRED', N'notes', N'Use country = ''IND''.')\n"
+            ") AS m(a, b, c, d, e, f, g)\nGO\n"
+            "CREATE PROCEDURE dbo.Policy_Danger AS BEGIN SELECT * FROM live_table; DROP TABLE x; END"
+        ),
+        members=("dbo.policy_column_value_mappings", "dbo.Policy_Danger"),
+    )
+    rows = extract_policy_mappings([script], _catalog())
+    assert len(rows) == 1 and rows[0]["stored_value"] == "IND"
+    assert extract_policy_joins([script], _catalog()) == []

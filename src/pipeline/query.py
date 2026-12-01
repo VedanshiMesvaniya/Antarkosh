@@ -63,9 +63,8 @@ _SQL_UNAVAILABLE_MSG = (
 _SQL_STATUS_FILTER_MSG = "I could not generate a reliable query without an unrequested status filter. Please try again."
 
 _SQL_COUNTRY_FILTER_MSG = (
-    "I can't answer this reliably. The country in your question has to be matched against a column that holds a country, "
-    "and this database has no verified join from such a column to the data you asked about. I won't guess a different column. "
-    "You could ask for the list on its own (for example the suppliers of that country), or ask without the country."
+    "I can't answer this reliably because this database has no verified join from the country field to the quantity data. "
+    "I won't guess a different column or join."
 )
 
 

@@ -175,7 +175,13 @@ class HintsCollector:
             for pair in pairs:
                 slot[pair] = slot.get(pair, 0) + 1
 
-    def document(self, db_id: str, *, policy_mappings: list[dict[str, str]] | None = None) -> dict[str, Any]:
+    def document(
+        self,
+        db_id: str,
+        *,
+        policy_mappings: list[dict[str, str]] | None = None,
+        policy_joins: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
         keys = sorted(set(self.aliases) | set(self.params) | set(self.case_labels))
         rows: list[dict[str, Any]] = []
         for table, column in keys[:MAX_COLUMNS]:
@@ -199,12 +205,16 @@ class HintsCollector:
             "stats": {"routines": self.routines, "routines_failed": self.failed, "columns": len(rows)},
             "columns": rows,
         }
-        if policy_mappings:
+        if policy_mappings or policy_joins:
             # The existing column-hints contract remains unchanged unless a local
-            # policy script supplied validated static mappings.
+            # policy script supplied validated static mappings or confirmed joins.
             doc["version"] = 2
+        if policy_mappings:
             doc["policy_mappings"] = policy_mappings
             doc["stats"]["policy_mappings"] = len(policy_mappings)
+        if policy_joins:
+            doc["policy_joins"] = policy_joins
+            doc["stats"]["policy_joins"] = len(policy_joins)
         return doc
 
 

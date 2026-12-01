@@ -122,8 +122,8 @@ def get_1hop_neighbors(
     if rels is not None:
         raw_rels = rels
     else:
-        from src.sql.prompt_builder import get_raw_relationships as _get_raw_relationships
-        raw_rels = _get_raw_relationships(db_id)
+        from src.sql.prompt_builder import get_approved_relationships as _get_approved_relationships
+        raw_rels = _get_approved_relationships(db_id)
 
     neighbors: set[str] = set()
     for r in raw_rels:
@@ -152,8 +152,8 @@ def format_scoped_relationships(
     if rels is not None:
         raw_rels = rels
     else:
-        from src.sql.prompt_builder import get_raw_relationships as _get_raw_relationships
-        raw_rels = _get_raw_relationships(db_id)
+        from src.sql.prompt_builder import get_approved_relationships as _get_approved_relationships
+        raw_rels = _get_approved_relationships(db_id)
 
     if not raw_rels:
         return ""
@@ -357,7 +357,7 @@ async def retrieve_schema_from_qdrant(
             build_column_glossary_for_query as _build_column_glossary_for_query,
         )
         from src.sql.prompt_builder import (
-            get_raw_relationships as _get_raw_relationships,
+            get_approved_relationships as _get_approved_relationships,
         )
 
         glossary_text = _build_column_glossary_for_query(query, db_id=db_id)
@@ -526,7 +526,7 @@ async def retrieve_schema_from_qdrant(
 
         if needed_neighbors and full_ddls:
             # Rank neighbors by how many active tables they connect to (bridge priority)
-            raw_rels = _get_raw_relationships(db_id)
+            raw_rels = _get_approved_relationships(db_id)
             conn_scores: dict[str, int] = {}
             for r in raw_rels:
                 frm = (r.get("from_table") or "").lower()
@@ -572,7 +572,7 @@ async def retrieve_schema_from_qdrant(
 
             contract_mode = _contract.contract_mode(db_id)
             if contract_mode:
-                contract_rels = _get_raw_relationships(db_id)
+                contract_rels = _get_approved_relationships(db_id)
                 # The prompt uses the same rule (``contract_active``): approved relationships must exist, so retrieval and the
                 # prompt wording never disagree. Routes alone (join_paths.json) are not enough to judge a database.
                 judgeable = bool(_contract.trusted_edges(contract_rels))
@@ -652,6 +652,9 @@ async def retrieve_schema_from_qdrant(
                             "route": list(filter_route.tables),
                             "added" if will_apply else "would_add": filter_added if will_apply else list(filter_route.add),
                         }
+                    policy_join_count = sum(1 for r in contract_rels if isinstance(r, dict) and r.get("source") == "policy_confirmed_join_paths")
+                    if policy_join_count:
+                        extra_log["policy_joins"] = policy_join_count
                     log_telemetry(
                         query_id="",
                         stage="schema_contract_applied" if contract_applied else "schema_contract_shadow",

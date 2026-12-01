@@ -608,15 +608,29 @@ def misplaced_country_filters(sql: str, query: str, dialect: str, db_id: str = D
     return country_guard.misplaced_country_filters(sql, query, dialect, db_id)
 
 
-def _country_verdict(sql: str, query: str, dialect: str, db_id: str) -> list[str]:
-    """The misplaced columns to act on: ``[]`` in shadow mode (they are only logged) and when there is nothing to say."""
-    found = misplaced_country_filters(sql, query, dialect, db_id)
-    if not found:
-        return []
+def _country_verdict(
+    sql: str,
+    query: str,
+    dialect: str,
+    db_id: str,
+    schema: str = "",
+) -> tuple[list[str], list[str], list[str]] | None:
+    """Return ``(misplaced, route_issues, storage_issues)`` to act on, or ``None`` when clean or in shadow mode."""
+    misplaced, route_issues, storage_issues = country_guard.check_country_sql(
+        sql, query, dialect, db_id, extra_schema=schema
+    )
+    if not (misplaced or route_issues or storage_issues):
+        return None
     if country_guard.country_guard_mode(db_id) != "apply":
-        logger.info("country_guard_shadow: the SQL compares the question's country with %s (not enforced for %s).", found, db_id)
-        return []
-    return found
+        logger.info(
+            "country_guard_shadow: country check flagged misplaced=%s route=%s storage=%s (not enforced for %s).",
+            misplaced,
+            route_issues,
+            storage_issues,
+            db_id,
+        )
+        return None
+    return misplaced, route_issues, storage_issues
 
 
 async def generate_sql(
@@ -750,14 +764,24 @@ async def generate_sql(
             logger.warning("The rewrite gave no usable SQL; not executing the first query.")
             return "", cot_plan, STATUS_FILTER_ERROR
 
-        # Safeguard 5: the question's country compared with a column that holds no country. One rewrite, then the query is not run.
-        misplaced = _country_verdict(sql, query, dialect.sqlglot_dialect, db_id)
-        if misplaced:
+        # Safeguard 5: the question's country compared with a column that holds no country, an unapproved route,
+        # or a policy storage mismatch. One rewrite, then the query is not run.
+        verdict = _country_verdict(sql, query, dialect.sqlglot_dialect, db_id, schema)
+        if verdict is not None:
+            misplaced, route_issues, storage_issues = verdict
             if _country_retry:
-                logger.warning("The rewrite still compares the question's country with %s; not executing it.", misplaced)
+                logger.warning(
+                    "The rewrite still violates country guard (misplaced=%s, route=%s, storage=%s); not executing it.",
+                    misplaced, route_issues, storage_issues,
+                )
                 return "", cot_plan, COUNTRY_FILTER_ERROR
-            logger.warning("SQL compares the question's country with %s; asking for one rewrite.", misplaced)
-            note = country_guard.feedback(misplaced, query, db_id, schema)
+            logger.warning(
+                "SQL failed country guard (misplaced=%s, route=%s, storage=%s); asking for one rewrite.",
+                misplaced, route_issues, storage_issues,
+            )
+            note = country_guard.feedback(
+                misplaced, query, db_id, schema, route_issues=route_issues, storage_issues=storage_issues
+            )
             retried_sql, retried_cot, _retried_err = await generate_sql(
                 router, query, schema, dialect, db_id=db_id,
                 last_error=f"{last_error}\n{note}" if last_error else note,
@@ -813,7 +837,7 @@ async def generate_sql(
                         return "", None, guard_error(blocked)
                     if unrequested_status_filters(sql, query, dialect.sqlglot_dialect, db_id):
                         return "", None, STATUS_FILTER_ERROR  # no budget left for a rewrite: the query is not run
-                    if _country_verdict(sql, query, dialect.sqlglot_dialect, db_id):
+                    if _country_verdict(sql, query, dialect.sqlglot_dialect, db_id, schema) is not None:
                         return "", None, COUNTRY_FILTER_ERROR  # same: no budget left for a rewrite
                     return sql, None, None
         except Exception as retry_err:
@@ -1194,8 +1218,8 @@ async def execute_with_delta_repair(
             retriever.last_infra_error = STATUS_FILTER_ERROR
             retriever.last_query_status = "failed"
             return []
-        if _country_verdict(current_sql, query, retriever._dialect.sqlglot_dialect, retriever.db_id):
-            logger.warning("Delta repair attempt %d compares the question's country with a column that holds none; not executing it.", repair_attempt)
+        if _country_verdict(current_sql, query, retriever._dialect.sqlglot_dialect, retriever.db_id, schema) is not None:
+            logger.warning("Delta repair attempt %d failed country guard; not executing it.", repair_attempt)
             retriever.last_infra_error = COUNTRY_FILTER_ERROR
             retriever.last_query_status = "failed"
             return []

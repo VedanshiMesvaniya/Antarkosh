@@ -6,25 +6,36 @@ says it holds a country; every doubt means "nothing to say".
 
 from __future__ import annotations
 
+import json
+import sqlite3
+from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 import src.sql.country_guard as cg
 import src.sql.generation as gen
+import src.sql.prompt_builder as pb
 import src.sql.retrieval_terms as rt
+import src.sql.schema_contract as sc
 import src.utils.feature_flags as ff
+from src.core import config, db_client
+from src.core.provider_client import ProviderRouter
 from src.sql.dialects.sqlite import SQLITE_PROFILE
+from src.sql.pipeline import SQLRetriever
+from src.utils.stream_token_counter import TokenBudgetExceededError
 
 DB = "country_guard_db"
 _REAL_POLICY_COLUMNS = cg._policy_country_columns
+_REAL_LOAD_POLICY_ROWS = cg._load_policy_mapping_rows
 INDIA = "suppliers from India ranked by supplied quantity"
 SCHEMA = (
     "CREATE TABLE supplier_codes (supplier_code_id INT, prinbr TEXT);\n"
     "CREATE TABLE received_qty (supplier_code_id INT, produced INT);\n"
     "CREATE TABLE bid_list (supplier_code_id INT, lead_region TEXT);\n"
-    "CREATE TABLE plants (prinbr TEXT, country_name TEXT);"
+    "CREATE TABLE plants (prinbr TEXT, country_name TEXT);\n"
+    "CREATE TABLE suppliers (supplier_master_id INT, corp_id INT, supplier_name TEXT, country TEXT);"
 )
 
 
@@ -34,6 +45,9 @@ def _no_files(monkeypatch: pytest.MonkeyPatch) -> None:
     cg.clear_country_guard_cache()
     monkeypatch.setattr(rt, "load_column_index", lambda db_id: None)
     monkeypatch.setattr(cg, "_policy_country_columns", lambda db_id: set())
+    monkeypatch.setattr(cg, "_load_policy_mapping_rows", lambda db_id: [])
+    monkeypatch.setattr(pb, "get_raw_relationships", lambda db_id=DB: [])
+    monkeypatch.setattr(pb, "get_raw_column_hints", lambda db_id=DB: {})
 
 
 def _mode(monkeypatch: pytest.MonkeyPatch, on: bool) -> None:
@@ -125,10 +139,9 @@ def test_a_generated_meaning_that_says_country_makes_a_column_acceptable(monkeyp
 
 
 def test_unresolved_policy_rows_do_not_count_as_country_evidence(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    import json
-
     from src.sql.knowledge import loaders
 
+    monkeypatch.setattr(cg, "_load_policy_mapping_rows", _REAL_LOAD_POLICY_ROWS)
     path = tmp_path / "column_hints.json"
     path.write_text(json.dumps({"policy_mappings": [
         {"table": "dbo.t", "column": "loc", "meaning": "the country", "confidence": "UNRESOLVED", "query_hint": ""},
@@ -151,7 +164,8 @@ def test_the_prompt_line_is_off_unless_applied_and_names_the_country_columns_sho
     _mode(monkeypatch, True)
     text = cg.country_filter_hint(DB, INDIA, {"plants", "bid_list"})
     assert "`plants.country_name`" in text and "lead_region" not in text
-    assert "'INDIA', 'IND', 'IN'" in text and "NO_SQL" in text
+    assert "approved join path" in text and "NO_SQL" in text
+    assert "'IND'" not in text  # unresolved storage must never claim IND is confirmed
     assert cg.country_filter_hint(DB, "list plants", {"plants"}) == ""  # no country named
     assert cg.country_filter_hint(DB, INDIA, {"bid_list"}) == ""  # no country column shown: nothing to say
 
@@ -222,7 +236,8 @@ async def test_applied_a_correct_query_and_a_question_without_a_country_cost_no_
 def test_the_refusal_has_its_own_plain_message_and_task() -> None:
     from src.pipeline import query as q
 
-    assert "verified join" in q._sql_unavailable_message(gen.COUNTRY_FILTER_ERROR)
+    msg = q._sql_unavailable_message(gen.COUNTRY_FILTER_ERROR)
+    assert msg == "I can't answer this reliably because this database has no verified join from the country field to the quantity data. I won't guess a different column or join."
     assert q._sql_unavailable_task(gen.COUNTRY_FILTER_ERROR) == "sql_country_filter"
     assert q._sql_unavailable_message(None) == q._SQL_UNAVAILABLE_MSG  # everything else is unchanged
 
@@ -276,3 +291,214 @@ def test_a_region_table_is_not_routed_to_for_a_country_when_a_country_table_exis
     assert before is not None and "bid_list" in before.tables  # the old behaviour, kept when the guard is off
     after = sc.plan_filter_route(["supplier_codes"], cg.prefer_country_places(places), rels, available=exist, present={"supplier_codes"})
     assert after is None
+
+
+# ------------------------------------------------------------------------------------------------ route validation & approved graph
+
+
+INVENTED_JOIN = (
+    "SELECT s.supplier_name, SUM(q.produced) AS total_produced "
+    "FROM suppliers s JOIN received_qty q ON s.corp_id = q.supplier_code_id "
+    "WHERE s.country = 'IND' GROUP BY s.supplier_name"
+)
+DIRECT_LISTING = "SELECT s.supplier_name, s.country FROM suppliers s WHERE s.country = 'IND'"
+BRIDGED_QUERY = (
+    "SELECT s.supplier_name, SUM(q.produced) AS total_produced "
+    "FROM suppliers s "
+    "JOIN supplier_codes sc ON s.corp_id = sc.supplier_code_id "
+    "JOIN received_qty q ON sc.supplier_code_id = q.supplier_code_id "
+    "WHERE s.country = 'IND' GROUP BY s.supplier_name"
+)
+
+
+@pytest.mark.asyncio
+async def test_prinbr_and_lead_region_are_refused_in_apply_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mode(monkeypatch, True)
+    bad_prinbr = "SELECT s.prinbr, SUM(q.produced) FROM supplier_codes s JOIN received_qty q ON q.supplier_code_id = s.supplier_code_id WHERE s.prinbr LIKE '%India%' GROUP BY s.prinbr"
+    bad_region = "SELECT b.supplier_code_id, SUM(q.produced) FROM bid_list b JOIN received_qty q ON q.supplier_code_id = b.supplier_code_id WHERE b.lead_region = 'IND' GROUP BY b.supplier_code_id"
+    for bad in (bad_prinbr, bad_region):
+        sql, _cot, err = await _generate(_router(bad, bad))
+        assert (sql, err) == ("", gen.COUNTRY_FILTER_ERROR)
+
+
+@pytest.mark.asyncio
+async def test_direct_supplier_master_country_listing_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mode(monkeypatch, True)
+    router = _router(DIRECT_LISTING)
+    sql, _cot, err = await _generate(router, "list suppliers from India")
+    assert err is None and "suppliers" in sql and router.chat.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_valid_country_column_with_unsupported_join_to_quantity_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mode(monkeypatch, True)
+    # Even with an approved relationship between supplier_codes and received_qty, suppliers -> received_qty has no approved join
+    monkeypatch.setattr(pb, "get_raw_relationships", lambda db_id=DB: [
+        {"from_table": "received_qty", "from_column": "supplier_code_id", "to_table": "supplier_codes", "to_column": "supplier_code_id"},
+    ])
+    for bad in (
+        INVENTED_JOIN,
+        "SELECT s.supplier_name, SUM(q.produced) FROM suppliers s CROSS JOIN received_qty q WHERE s.country = 'IND' GROUP BY s.supplier_name",
+        "SELECT s.supplier_name, SUM(q.produced) FROM suppliers s, received_qty q WHERE s.country = 'IND' AND s.corp_id = q.supplier_code_id GROUP BY s.supplier_name",
+        "WITH ind AS (SELECT corp_id FROM suppliers WHERE country = 'IND') SELECT q.supplier_code_id, SUM(q.produced) FROM received_qty q JOIN ind i ON i.corp_id = q.supplier_code_id GROUP BY q.supplier_code_id",
+        "SELECT SUM(q.produced) FROM received_qty q WHERE q.supplier_code_id IN (SELECT s.corp_id FROM suppliers s WHERE s.country = 'IND')",
+    ):
+        sql, _cot, err = await _generate(_router(bad, bad))
+        assert (sql, err) == ("", gen.COUNTRY_FILTER_ERROR)
+
+
+@pytest.mark.asyncio
+async def test_confirmed_policy_bridge_allows_exact_approved_join_and_refuses_invented_join(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mode(monkeypatch, True)
+    monkeypatch.setattr(pb, "get_raw_relationships", lambda db_id=DB: [
+        {"from_table": "received_qty", "from_column": "supplier_code_id", "to_table": "supplier_codes", "to_column": "supplier_code_id"},
+    ])
+    monkeypatch.setattr(pb, "get_raw_column_hints", lambda db_id=DB: {
+        "policy_joins": [{
+            "from_table": "dbo.suppliers",
+            "from_column": "corp_id",
+            "to_table": "dbo.supplier_codes",
+            "to_column": "supplier_code_id",
+            "confidence": "CONFIRMED",
+            "evidence": "owner-confirmed bridge",
+            "query_hint": "Join suppliers.corp_id = supplier_codes.supplier_code_id.",
+            "source": "Policy_SP.sql",
+        }],
+    })
+    # Exact approved join path is allowed
+    router = _router(BRIDGED_QUERY)
+    sql, _cot, err = await _generate(router)
+    assert err is None and "supplier_codes" in sql and router.chat.await_count == 1
+
+    # Bypassing the bridge with an invented join is still refused
+    sql2, _cot2, err2 = await _generate(_router(INVENTED_JOIN, INVENTED_JOIN))
+    assert (sql2, err2) == ("", gen.COUNTRY_FILTER_ERROR)
+
+
+@pytest.mark.asyncio
+async def test_valid_declared_or_approved_route_with_quantity_table_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mode(monkeypatch, True)
+    monkeypatch.setattr(pb, "get_raw_relationships", lambda db_id=DB: [
+        {"from_table": "suppliers", "from_column": "corp_id", "to_table": "supplier_codes", "to_column": "supplier_code_id"},
+        {"from_table": "received_qty", "from_column": "supplier_code_id", "to_table": "supplier_codes", "to_column": "supplier_code_id"},
+    ])
+    router = _router(BRIDGED_QUERY)
+    sql, _cot, err = await _generate(router)
+    assert err is None and "received_qty" in sql
+
+
+@pytest.mark.asyncio
+async def test_shadow_mode_never_blocks_unsupported_joins_or_misplaced_columns(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mode(monkeypatch, False)
+    for query_sql in (BAD, INVENTED_JOIN):
+        router = _router(query_sql)
+        sql, _cot, err = await _generate(router)
+        assert _same(sql, query_sql) and err is None and router.chat.await_count == 1
+
+
+def test_unrelated_scalar_subquery_is_allowed_while_correlated_unapproved_subquery_is_refused() -> None:
+    ok = "SELECT s.supplier_name, (SELECT MAX(x.dt) FROM audit_log x) AS latest FROM suppliers s WHERE s.country = 'IND'"
+    bad = "SELECT s.supplier_name, (SELECT SUM(q.produced) FROM received_qty q WHERE q.supplier_code_id = s.corp_id) FROM suppliers s WHERE s.country = 'IND'"
+    assert cg.unapproved_country_routes(ok, INDIA, "sqlite", DB) == []
+    assert cg.unapproved_country_routes(bad, INDIA, "sqlite", DB) != []
+
+
+def test_free_text_column_does_not_make_unsupported_route_valid() -> None:
+    # Single-table name lookup stays no-verdict
+    assert _found("SELECT 1 FROM suppliers WHERE supplier_name LIKE '%India%'") == []
+    # Joining via an unsupported link from a free-text country filter is still blocked by route validation
+    bad_ft = (
+        "SELECT s.supplier_name, SUM(q.produced) FROM suppliers s "
+        "JOIN received_qty q ON s.corp_id = q.supplier_code_id "
+        "WHERE s.supplier_name LIKE '%India%' GROUP BY s.supplier_name"
+    )
+    assert cg.unapproved_country_routes(bad_ft, INDIA, "sqlite", DB) != []
+
+
+def test_unresolved_country_storage_never_claims_ind_while_explicit_policy_mapping_is_shown_and_validated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _index_with_two_country_tables(monkeypatch)
+    _mode(monkeypatch, True)
+    # 1. Free-text / 3-char code policy: storage is unresolved for guaranteed IND; prompt must not assert IND
+    monkeypatch.setattr(cg, "_load_policy_mapping_rows", lambda db_id: [{
+        "table": "dbo.suppliers", "column": "country", "stored_value": "(3-char code or free text)",
+        "meaning": "Copied from feed", "confidence": "CONFIRMED", "query_hint": "May be code or free text.",
+    }])
+    hint_unresolved = cg.country_filter_hint(DB, INDIA, {"suppliers"})
+    assert "`suppliers.country`" in hint_unresolved and "'IND'" not in hint_unresolved
+    assert cg.policy_storage_mismatches("SELECT 1 FROM suppliers WHERE country = 'India'", INDIA, "sqlite", DB) == []
+
+    # 2. Explicit static policy mapping (INFERRED): shown with its INFERRED label, and validates literal mismatch
+    monkeypatch.setattr(cg, "_load_policy_mapping_rows", lambda db_id: [{
+        "table": "dbo.suppliers", "column": "country", "stored_value": "IND, CAN, DEU",
+        "meaning": "India = IND, Canada = CAN, Germany = DEU", "confidence": "INFERRED",
+        "query_hint": "Filter with country = 'IND' for India.",
+    }])
+    hint_mapped = cg.country_filter_hint(DB, INDIA, {"suppliers"})
+    assert "[INFERRED policy]" in hint_mapped and "'IND'" in hint_mapped
+    assert cg.policy_storage_mismatches("SELECT 1 FROM suppliers WHERE country = 'India'", INDIA, "sqlite", DB) != []
+    assert cg.policy_storage_mismatches("SELECT 1 FROM suppliers WHERE country = 'IND'", INDIA, "sqlite", DB) == []
+
+
+@pytest.mark.asyncio
+async def test_token_budget_fallback_and_delta_repair_reject_unapproved_country_routes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mode(monkeypatch, True)
+    # Token-budget fallback rejects unsupported join immediately
+    router = _router(INVENTED_JOIN)
+    router.chat.side_effect = [TokenBudgetExceededError("budget", 9000, 8000), *router.chat.side_effect]
+    sql, _cot, err = await _generate(router)
+    assert (sql, err) == ("", gen.COUNTRY_FILTER_ERROR)
+
+    # Delta repair rejects an invented join returned on repair
+    db_path = tmp_path / "country_repair.db"
+    con = sqlite3.connect(db_path)
+    con.executescript(
+        "CREATE TABLE suppliers (supplier_master_id INTEGER PRIMARY KEY, corp_id INT, supplier_name TEXT, country TEXT);"
+        "CREATE TABLE received_qty (supplier_code_id INT, produced INT);"
+        "INSERT INTO suppliers VALUES (1, 10, 'Acme', 'IND');"
+        "INSERT INTO received_qty VALUES (10, 50);"
+    )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(config.settings, "db_engine", "sqlite", raising=False)
+    monkeypatch.setattr(db_client, "DB_PATH", db_path, raising=False)
+    SQLRetriever.clear_schema_cache()
+    SQLRetriever.clear_result_cache()
+
+    repair_router = MagicMock(spec=ProviderRouter)
+    repair_router.chat = AsyncMock(side_effect=["SELECT missing_col FROM suppliers", f"```sql\n{INVENTED_JOIN}\n```"])
+    executed: list[str] = []
+    real_run = gen.run_readonly_query
+
+    async def spy(sql_text: str, **kwargs: Any) -> Any:
+        executed.append(sql_text)
+        return await real_run(sql_text, **kwargs)
+
+    with patch("src.sql.generation.is_feature_enabled", side_effect=lambda flag: flag == "delta_repair_enabled"), \
+            patch("src.sql.generation.run_readonly_query", spy):
+        retriever = SQLRetriever(router=repair_router)
+        chunks = await retriever.retrieve(INDIA)
+    assert chunks == [] and retriever.last_infra_error == gen.COUNTRY_FILTER_ERROR
+    assert not any("JOIN" in q for q in executed)
+
+
+def test_confirmed_policy_bridge_enables_plan_filter_route_without_join_paths_file() -> None:
+    rels = [
+        {"from_table": "received_qty", "from_column": "supplier_code_id", "to_table": "supplier_codes", "to_column": "supplier_code_id"},
+        {
+            "from_table": "suppliers", "from_column": "corp_id",
+            "to_table": "supplier_codes", "to_column": "supplier_code_id",
+            "confidence": "CONFIRMED", "source": "policy_confirmed_join_paths",
+        },
+    ]
+    route = sc.plan_filter_route(
+        ["received_qty"], {"suppliers": 0}, rels,
+        available={"suppliers", "supplier_codes", "received_qty"},
+        present={"received_qty"},
+    )
+    assert route is not None
+    assert route.tables == ("received_qty", "supplier_codes", "suppliers")
+    assert route.add == ("supplier_codes", "suppliers")

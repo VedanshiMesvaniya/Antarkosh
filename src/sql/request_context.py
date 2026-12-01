@@ -125,9 +125,9 @@ def build_request_context(db_id: str, dialect: SQLDialectProfile, *, databases_d
     enums: dict[str, dict[str, list[str]]] = {}
     database: Any = None
     try:
-        from src.sql.prompt_builder import get_raw_relationships
+        from src.sql.prompt_builder import get_approved_relationships
 
-        relationships = tuple(get_raw_relationships(db_id) or ())
+        relationships = tuple(get_approved_relationships(db_id) or ())
     except Exception as exc:  # noqa: BLE001
         logger.debug("Request context: relationships unavailable for %s: %s", db_id, exc)
     try:
