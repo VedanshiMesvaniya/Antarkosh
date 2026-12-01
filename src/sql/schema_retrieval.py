@@ -582,6 +582,7 @@ async def retrieve_schema_from_qdrant(
                 evidence_log: dict[str, Any] = {}
                 if terms_on and judgeable:
                     try:
+                        from src.sql import country_guard as _country_guard
                         from src.sql import retrieval_terms as _terms
 
                         evidence = _terms.question_evidence(query, extra_terms, db_id, [c["table_name"] for c in candidate_list])
@@ -590,9 +591,13 @@ async def retrieve_schema_from_qdrant(
                         evidence_log = {t: [e.score, list(e.reasons)] for t, e in evidence.items() if e.score > 0}
                         if _terms.detect_countries(query):
                             entities = sorted((t for t, e in evidence.items() if e.strong_table), key=lambda t: -evidence[t].score)[:2]
+                            places = _terms.place_tables(db_id, set(full_ddls))
+                            if _country_guard.country_guard_mode(db_id) == "apply":
+                                # a sales region is not a country: with a country column anywhere, only tables holding one are routed to
+                                places = _country_guard.prefer_country_places(places, db_id)
                             filter_route = _contract.plan_filter_route(
                                 entities,
-                                _terms.place_tables(db_id, set(full_ddls)),
+                                places,
                                 contract_rels,
                                 available=set(full_ddls),
                                 present=seen_tables,

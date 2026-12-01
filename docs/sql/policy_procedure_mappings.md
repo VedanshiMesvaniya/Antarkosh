@@ -47,6 +47,26 @@ for this feature and does not collect `SELECT DISTINCT`, profile, or lookup resu
 For a question about a shown table, only mappings whose wording matches the question are inserted. At most eight `CONFIRMED` or
 `INFERRED` rows are included. A mapping is explicitly labelled as local static policy metadata; it is not a soft-delete rule.
 
+## The view form (`policy_*` views of literal rows)
+
+The client policy script may also be written as read-only views named `policy_*` (the common form for every database type). A file
+whose only objects are such views is now accepted by the folder check; before, it was skipped whole with "no CREATE PROCEDURE,
+FUNCTION or PACKAGE BODY definition found". Rules:
+
+- The file is **text only**. Antarkosh never deploys it, never runs a view and never queries a live table for it.
+- Only the view `policy_column_value_mappings` is read, with the same seven fields in the same order. The other `policy_*` views
+  (rules, table facts, join paths, lookup map, glossary, sensitive columns, ...) are not imported: their facts are already derived
+  from the connected database, and importing them would only duplicate or override what the sync proved.
+- Literal rows are accepted as `FROM (VALUES ...)` (SQL Server, PostgreSQL) or as `SELECT 'a', ... UNION ALL SELECT ...`
+  (MySQL, MariaDB, Oracle with `FROM dual`, SQLite). A `;` or the word GO inside a quoted sentence is never an end of statement.
+- A script of only `policy_*` views is not given to the procedure miner (it has no routine logic). A script that also defines
+  procedures is mined as before.
+- Ordinary (non-`policy_`) views alone are still not a routine file.
+
+A policy file must not name live values. Per the "empty copy" rule, a hint such as "live values are ISO codes (IND, CAN, DEU)" is
+derived from data and should be removed; the country name and code spellings are supplied by the public reference
+`config/iso_country_codes.json` instead (see `country_guard.md`).
+
 ## QTS country example
 
 With the current `qts_ais` policy entries, a retrieved `gen_supplier_master` or `gen_ship_point_master` schema plus a question

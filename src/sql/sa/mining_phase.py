@@ -29,7 +29,7 @@ from src.sql.mining.extractor import extract_routine_facts
 from src.sql.mining.splitter import split_statements
 from src.sql.sa.routines import Routine
 from src.sql.semantics.hints import HintsCollector, write_hints
-from src.sql.semantics.policy_mappings import extract_policy_mappings
+from src.sql.semantics.policy_mappings import extract_policy_mappings, is_policy_view_script
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +59,7 @@ def mine_routines(
     sqlglot_logger.setLevel(logging.ERROR)  # SQLGlot warns on every statement it cannot fully parse
     try:
         for routine in routines:
-            if not routine.definition:
+            if not routine.definition or is_policy_view_script(routine):  # a script of literal policy rows has no routine logic to mine
                 continue
             if time.monotonic() > deadline:
                 evidence.stats["truncated"] = True

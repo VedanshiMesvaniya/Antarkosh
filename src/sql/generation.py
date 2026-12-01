@@ -47,6 +47,7 @@ from src.sql.schema_compactor import flatten_comment
 from src.sql.prompt_builder import build_sql_prompt
 from src.sql.soft_delete import detect_soft_delete_intent, enforce_soft_delete_filter
 from src.sql.soft_delete_evidence import guard_error, soft_delete_guard
+from src.sql import country_guard
 from src.sql.safety.data_recency import data_recency_note
 from src.sql.safety.empty_result_classifier import classify_empty_result
 from src.sql.safety.value_check import value_mismatch_note
@@ -592,6 +593,32 @@ def _status_filter_feedback(found: list[str]) -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# Safeguard 5: a country compared with a column that holds no country
+# ---------------------------------------------------------------------------
+# When the database has no approved route from a country column to the figures asked for, a model compares the country with whatever
+# column it can reach (a plant number, a sales region). See ``country_guard``. With ``auto_country_guard_apply`` off for the database it
+# only logs; on, the query is rewritten once and, if the filter is still misplaced, not executed.
+
+COUNTRY_FILTER_ERROR = "unsupported_country_filter"  # the error a query is refused with; the answer path shows a plain message for it
+
+
+def misplaced_country_filters(sql: str, query: str, dialect: str, db_id: str = DEFAULT_DB_ID) -> list[str]:
+    """Columns ``sql`` compares with the question's country although nothing says they hold one (see ``country_guard``)."""
+    return country_guard.misplaced_country_filters(sql, query, dialect, db_id)
+
+
+def _country_verdict(sql: str, query: str, dialect: str, db_id: str) -> list[str]:
+    """The misplaced columns to act on: ``[]`` in shadow mode (they are only logged) and when there is nothing to say."""
+    found = misplaced_country_filters(sql, query, dialect, db_id)
+    if not found:
+        return []
+    if country_guard.country_guard_mode(db_id) != "apply":
+        logger.info("country_guard_shadow: the SQL compares the question's country with %s (not enforced for %s).", found, db_id)
+        return []
+    return found
+
+
 async def generate_sql(
     router: ProviderRouter,
     query: str,
@@ -603,10 +630,12 @@ async def generate_sql(
     pattern_learner: Any | None = None,
     budget_controller: Any | None = None,
     _status_retry: bool = False,
+    _country_retry: bool = False,
 ) -> tuple[str, str | None, str | None]:
     """Prompt the reasoning LLM to generate SQL.
 
-    ``_status_retry`` is set only by the one retry made for a status filter the question did not ask for (Safeguard 4).
+    ``_status_retry`` is set only by the one retry made for a status filter the question did not ask for (Safeguard 4);
+    ``_country_retry`` only by the one retry made for a country compared with a column that holds none (Safeguard 5).
 
     Returns:
         (sql_query, cot_plan, infra_error)
@@ -720,6 +749,25 @@ async def generate_sql(
                 return retried_sql, retried_cot or cot_plan, None
             logger.warning("The rewrite gave no usable SQL; not executing the first query.")
             return "", cot_plan, STATUS_FILTER_ERROR
+
+        # Safeguard 5: the question's country compared with a column that holds no country. One rewrite, then the query is not run.
+        misplaced = _country_verdict(sql, query, dialect.sqlglot_dialect, db_id)
+        if misplaced:
+            if _country_retry:
+                logger.warning("The rewrite still compares the question's country with %s; not executing it.", misplaced)
+                return "", cot_plan, COUNTRY_FILTER_ERROR
+            logger.warning("SQL compares the question's country with %s; asking for one rewrite.", misplaced)
+            note = country_guard.feedback(misplaced, query, db_id, schema)
+            retried_sql, retried_cot, _retried_err = await generate_sql(
+                router, query, schema, dialect, db_id=db_id,
+                last_error=f"{last_error}\n{note}" if last_error else note,
+                relationships=relationships, pattern_learner=pattern_learner, budget_controller=budget_controller,
+                _status_retry=_status_retry, _country_retry=True,
+            )
+            if retried_sql:
+                return retried_sql, retried_cot or cot_plan, None
+            logger.warning("The country rewrite gave no usable SQL; not executing the first query.")
+            return "", cot_plan, COUNTRY_FILTER_ERROR
         return sql, cot_plan, None
 
     except (TokenBudgetExceededError, QueryBudgetExceededError) as budget_err:
@@ -765,6 +813,8 @@ async def generate_sql(
                         return "", None, guard_error(blocked)
                     if unrequested_status_filters(sql, query, dialect.sqlglot_dialect, db_id):
                         return "", None, STATUS_FILTER_ERROR  # no budget left for a rewrite: the query is not run
+                    if _country_verdict(sql, query, dialect.sqlglot_dialect, db_id):
+                        return "", None, COUNTRY_FILTER_ERROR  # same: no budget left for a rewrite
                     return sql, None, None
         except Exception as retry_err:
             logger.error("Compressed SQL retry failed after budget cutoff: %s", retry_err)
@@ -1142,6 +1192,11 @@ async def execute_with_delta_repair(
         if unrequested_status_filters(current_sql, query, retriever._dialect.sqlglot_dialect, retriever.db_id):
             logger.warning("Delta repair attempt %d filters on a status nobody asked for; not executing it.", repair_attempt)
             retriever.last_infra_error = STATUS_FILTER_ERROR
+            retriever.last_query_status = "failed"
+            return []
+        if _country_verdict(current_sql, query, retriever._dialect.sqlglot_dialect, retriever.db_id):
+            logger.warning("Delta repair attempt %d compares the question's country with a column that holds none; not executing it.", repair_attempt)
+            retriever.last_infra_error = COUNTRY_FILTER_ERROR
             retriever.last_query_status = "failed"
             return []
         tables = _extract_table_names(current_sql, retriever._dialect.sqlglot_dialect)

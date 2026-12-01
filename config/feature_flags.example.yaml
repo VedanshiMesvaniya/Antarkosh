@@ -47,6 +47,7 @@ db_defaults:
   auto_semantic_glossary_apply: false
   auto_soft_delete_evidence_apply: false
   auto_soft_delete_guard_apply: false
+  auto_country_guard_apply: false
 
 db_features:
   _example_db:
@@ -74,6 +75,7 @@ db_features:
     auto_semantic_glossary_apply: false
     auto_soft_delete_evidence_apply: false
     auto_soft_delete_guard_apply: false
+    auto_country_guard_apply: false
 
 # =============================================================================
 # FEATURE DESCRIPTIONS & USAGE GUIDE
@@ -208,3 +210,10 @@ db_features:
 #   Release 4, ENFORCE stage (needs the flag above; turn it on one database at a time, after reading the shadow records). A column the counts
 #   verified becomes a soft-delete filter; a name+type guess the counts contradict is no longer enforced; a query on a table whose marker is
 #   only a possibility is refused with a plain message instead of risking deleted rows or dropping valid ones. Starts false.
+
+# auto_country_guard_apply:
+#   A country named in the question must be matched against a column that can hold a country (its name, meaning or a local policy row says
+#   so; free-text name/description/address columns are allowed). A query that compares the country with anything else (a plant number, a
+#   sales region) is rewritten once and, if still misplaced, not run: the user gets a plain "no verified join" message. It also adds one
+#   prompt line with the country columns shown and the spellings to match (name, ISO alpha-3 and alpha-2 from config/iso_country_codes.json),
+#   and routes a country question only to tables that hold a country. Off: the check only logs (country_guard_shadow). No data is read. Starts false.

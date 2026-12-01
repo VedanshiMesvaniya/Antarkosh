@@ -7,7 +7,7 @@ This module only READS and CHECKS those files. It never runs them: nothing here 
 database or executes SQL.
 
 Rules: text only (UTF-8 / UTF-16 / Windows-1252), size and count limits, symlinks are ignored, a file
-must define at least one routine, and a file that looks like a data export is skipped so row data is
+must define at least one routine (or one ``policy_*`` view of literal rows), and a file that looks like a data export is skipped so row data is
 never used. A skipped file is reported with its reason, never silently dropped.
 
 Origin: replaces src/sql/procedure_upload.py (the HTTP upload was removed)
@@ -34,6 +34,14 @@ _ROUTINE_RE = re.compile(
     r"(PROCEDURE|PROC|FUNCTION|PACKAGE\s+BODY)\s+(?:IF\s+NOT\s+EXISTS\s+)?([\[\]\w\"`.$#@]+)",
     re.IGNORECASE,
 )
+# A policy script may also be written as read-only ``policy_*`` views holding literal rows (see ``semantics/policy_mappings``).
+# Only views named ``policy_<something>`` count, so a file of ordinary views is still not a routine file.
+_VIEW_RE = re.compile(
+    r"\bCREATE\s+(?:OR\s+(?:REPLACE|ALTER)\s+)?(?:ALGORITHM\s*=\s*\w+\s+)?(?:DEFINER\s*=\s*\S+\s+)?(?:SQL\s+SECURITY\s+\w+\s+)?"
+    r"VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?([\[\]\w\"`.$#@]+)",
+    re.IGNORECASE,
+)
+POLICY_VIEW_PREFIX = "policy_"
 _BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _LINE_COMMENT = re.compile(r"--[^\n]*")
 _INSERT_LINE = re.compile(r"^INSERT\s+INTO\b", re.IGNORECASE | re.MULTILINE)
@@ -56,10 +64,23 @@ def decode_script(raw: bytes) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _strip_comments(text: str) -> str:
+    return _LINE_COMMENT.sub("", _BLOCK_COMMENT.sub("", text))
+
+
+def policy_view_names(text: str) -> list[str]:
+    """Bare names of the ``policy_*`` views a script defines, lower case (``[dbo].[policy_x]`` gives ``policy_x``). Detection only."""
+    names: list[str] = []
+    for m in _VIEW_RE.finditer(_strip_comments(text)):
+        bare = m.group(1).rsplit(".", 1)[-1].strip('[]"`').lower()
+        if bare.startswith(POLICY_VIEW_PREFIX) and bare not in names:
+            names.append(bare)
+    return names
+
+
 def routine_names(text: str) -> list[str]:
     """Names of the routines a script defines (comments ignored). Detection only; the text is never run."""
-    stripped = _LINE_COMMENT.sub("", _BLOCK_COMMENT.sub("", text))
-    return [m.group(2).strip('[]"`') for m in _ROUTINE_RE.finditer(stripped)]
+    return [m.group(2).strip('[]"`') for m in _ROUTINE_RE.finditer(_strip_comments(text))]
 
 
 def script_problem(text: str) -> str | None:
@@ -68,7 +89,7 @@ def script_problem(text: str) -> str | None:
         return "the file is empty"
     if _COPY_STDIN.search(text) or len(_INSERT_LINE.findall(text)) > DATA_DUMP_INSERT_LINES:
         return "looks like a data export; only CREATE PROCEDURE / FUNCTION definitions are used"
-    if not routine_names(text):
+    if not routine_names(text) and not policy_view_names(text):
         return "no CREATE PROCEDURE, FUNCTION or PACKAGE BODY definition found"
     return None
 
@@ -133,7 +154,7 @@ def load_folder_routines(db_id: str, databases_dir: Path | None = None) -> tuple
             skipped.append({"file": rel, "reason": problem})
             continue
         total += size
-        routines.append(Routine("", rel, "SCRIPT", "folder", text, None, False, tuple(routine_names(text))))
+        routines.append(Routine("", rel, "SCRIPT", "folder", text, None, False, (*routine_names(text), *policy_view_names(text))))
     return routines, skipped
 
 
@@ -142,9 +163,11 @@ __all__ = [
     "MAX_FILES",
     "MAX_FILE_BYTES",
     "MAX_TOTAL_BYTES",
+    "POLICY_VIEW_PREFIX",
     "decode_script",
     "ensure_procedures_folder",
     "load_folder_routines",
+    "policy_view_names",
     "procedures_folder",
     "routine_names",
     "script_problem",

@@ -15,6 +15,7 @@ import logging
 import re
 from typing import Any
 
+from src.sql import country_guard
 from src.sql.intent import extract_analytical_intent
 from src.sql.knowledge.loaders import DEFAULT_DB_ID, get_knowledge_path
 from src.sql.schema_retrieval import extract_schema_table_names, format_scoped_relationships
@@ -1022,6 +1023,8 @@ Schema:
     system_prompt += _soft_delete_block(db_id, query, shown_tables, dialect)
     policy_mappings_text = _policy_mapping_block(db_id, query, shown_tables)
     system_prompt += policy_mappings_text
+    # With auto_country_guard_apply on: the country columns shown and the spellings (name, ISO codes) to match; "" otherwise.
+    system_prompt += country_guard.country_filter_hint(db_id, query, {_bare_table_name(t) for t in shown_tables})
 
     if column_glossary:
         system_prompt += (

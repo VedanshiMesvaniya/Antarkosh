@@ -27,7 +27,7 @@ from src.rag.retrieval import (
 from src.rag.stages.s10_embeddings import EmbeddingService
 from src.rag.stages.s11_vector_store import QdrantStore
 from src.sql.context import DEFAULT_DB_ID
-from src.sql.generation import STATUS_FILTER_ERROR
+from src.sql.generation import COUNTRY_FILTER_ERROR, STATUS_FILTER_ERROR
 from src.sql.knowledge.loaders import validate_db_id
 from src.sql.learning.pipeline_metrics import log_event as _log_pipeline_event
 from src.sql.pipeline import SQLRetriever
@@ -62,6 +62,12 @@ _SQL_UNAVAILABLE_MSG = (
 
 _SQL_STATUS_FILTER_MSG = "I could not generate a reliable query without an unrequested status filter. Please try again."
 
+_SQL_COUNTRY_FILTER_MSG = (
+    "I can't answer this reliably. The country in your question has to be matched against a column that holds a country, "
+    "and this database has no verified join from such a column to the data you asked about. I won't guess a different column. "
+    "You could ask for the list on its own (for example the suppliers of that country), or ask without the country."
+)
+
 
 def _sql_unavailable_message(infra_error: str | None) -> str:
     """The reply when the SQL path produced nothing: the models were unreachable, or a soft-delete guard withheld the query."""
@@ -69,12 +75,16 @@ def _sql_unavailable_message(infra_error: str | None) -> str:
         return guard_message(infra_error)
     if infra_error == STATUS_FILTER_ERROR:
         return _SQL_STATUS_FILTER_MSG
+    if infra_error == COUNTRY_FILTER_ERROR:
+        return _SQL_COUNTRY_FILTER_MSG
     return _SQL_UNAVAILABLE_MSG
 
 
 def _sql_unavailable_task(infra_error: str | None) -> str:
     if infra_error == STATUS_FILTER_ERROR:
         return "sql_status_filter"
+    if infra_error == COUNTRY_FILTER_ERROR:
+        return "sql_country_filter"
     return "sql_guarded" if isinstance(infra_error, str) and infra_error.startswith(GUARD_ERROR_PREFIX) else "sql_unavailable"
 
 
