@@ -46,6 +46,7 @@ def _no_files(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rt, "load_column_index", lambda db_id: None)
     monkeypatch.setattr(cg, "_policy_country_columns", lambda db_id: set())
     monkeypatch.setattr(cg, "_load_policy_mapping_rows", lambda db_id: [])
+    monkeypatch.setattr(cg, "_load_policy_value_encoding_rows", lambda db_id: [])
     monkeypatch.setattr(pb, "get_raw_relationships", lambda db_id=DB: [])
     monkeypatch.setattr(pb, "get_raw_column_hints", lambda db_id=DB: {})
 
@@ -439,6 +440,28 @@ def test_unresolved_country_storage_never_claims_ind_while_explicit_policy_mappi
     assert "[INFERRED policy]" in hint_mapped and "'IND'" in hint_mapped
     assert cg.policy_storage_mismatches("SELECT 1 FROM suppliers WHERE country = 'India'", INDIA, "sqlite", DB) != []
     assert cg.policy_storage_mismatches("SELECT 1 FROM suppliers WHERE country = 'IND'", INDIA, "sqlite", DB) == []
+
+
+def test_confirmed_iso_alpha3_encoding_applies_to_every_public_country_and_requires_exact_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _index_with_two_country_tables(monkeypatch)
+    _mode(monkeypatch, True)
+    monkeypatch.setattr(cg, "_load_policy_mapping_rows", lambda db_id: [])
+    monkeypatch.setattr(cg, "_load_policy_value_encoding_rows", lambda db_id: [{
+        "table": "dbo.suppliers", "column": "country", "semantic_type": "COUNTRY",
+        "storage_format": "ISO_3166_1_ALPHA_3", "match_strategy": "UPPER_TRIM_EXACT",
+        "external_standard": "ISO 3166-1 alpha-3", "confidence": "CONFIRMED",
+        "evidence": "owner contract", "query_hint": "Use the alpha-3 code.",
+    }])
+    hint = cg.country_filter_hint(DB, INDIA, {"suppliers"})
+    assert "[CONFIRMED policy]" in hint and "'IND'" in hint
+    assert cg.policy_storage_mismatches("SELECT 1 FROM suppliers WHERE country = 'India'", INDIA, "sqlite", DB) != []
+    assert cg.policy_storage_mismatches("SELECT 1 FROM suppliers WHERE country LIKE '%IND%'", INDIA, "sqlite", DB) != []
+    assert cg.policy_storage_mismatches("SELECT 1 FROM suppliers WHERE UPPER(TRIM(country)) = 'IND'", INDIA, "sqlite", DB) == []
+    mexico = "suppliers from Mexico"
+    assert cg.policy_storage_mismatches("SELECT 1 FROM suppliers WHERE country = 'Mexico'", mexico, "sqlite", DB) != []
+    assert cg.policy_storage_mismatches("SELECT 1 FROM suppliers WHERE country = 'MEX'", mexico, "sqlite", DB) == []
 
 
 @pytest.mark.asyncio

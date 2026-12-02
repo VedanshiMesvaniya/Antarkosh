@@ -1,16 +1,22 @@
 # Static policy mappings and confirmed joins from local procedure scripts
 
+> The complete, database-owner authoring contract is in
+> [Policy script requirements](policy_script_requirements.md). This document describes
+> only the subset that the current sync and SQL guards actively import.
+
 ## Why this exists
 
 `databases/<db_id>/procedures/` is a safe place to keep local SQL policy definitions that explain an application's schema. A
 policy file is **not deployed or executed** by Antarkosh. During sync it is read locally as static text, catalog-validated, and
 discarded after generated metadata is written.
 
-Two read-only static policy objects are imported:
+Three read-only static policy objects are imported:
 
 1. `policy_column_value_mappings` (or legacy `Policy_GetColumnValueMappings` procedure): column storage-value rules and guidance.
 2. `policy_confirmed_join_paths`: explicitly owner-confirmed join relationships that supplement the approved join graph in memory
    without overwriting `schema/relationships.json`.
+3. `policy_value_encodings`: owner-confirmed storage format and matching strategy. A confirmed ISO country encoding may use public
+   ISO reference data to resolve a user country name to the correct public code; it never reads database values.
 
 All other `policy_*` views (including `policy_join_paths`, `policy_global_rules`, `policy_table_facts`, `policy_lookup_map`,
 `policy_glossary`, `policy_sensitive_columns`) are deliberately ignored so inferred/observed rows cannot pollute the approved
@@ -58,6 +64,8 @@ procedures/Policy_SP.sql (local static text; never deployed or executed)
      -> catalog validation -> schema/column_hints.json.policy_mappings
   -> literal policy_confirmed_join_paths rows (CONFIRMED only)
      -> catalog validation -> schema/column_hints.json.policy_joins
+  -> literal policy_value_encodings rows
+     -> catalog and enum validation -> schema/column_hints.json.policy_value_encodings
   -> pure policy-view scripts are skipped by procedure mining (sp_evidence.json unchanged)
 ```
 
@@ -71,7 +79,8 @@ example data dumps inside `Policy_SP.sql`.
 
 1. Edit `databases/<db_id>/procedures/Policy_SP.sql` locally (do not deploy it to the connected database).
 2. Run a normal schema sync for that database. Restarting alone does not regenerate `schema/column_hints.json`.
-3. Confirm the sync report shows `column_hints.policy_mappings` and (when confirmed joins are defined) `column_hints.policy_joins`,
+3. Confirm the sync report shows `column_hints.policy_mappings`, `column_hints.policy_value_encodings`, and (when confirmed joins
+   are defined) `column_hints.policy_joins`,
    and inspect `databases/<db_id>/schema/column_hints.json`.
 4. To add a missing business bridge once the application owner confirms it, add a `CONFIRMED` row to `policy_confirmed_join_paths`
    and re-sync.

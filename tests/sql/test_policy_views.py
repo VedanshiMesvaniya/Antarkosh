@@ -19,9 +19,11 @@ from src.sql.sa.routines import Routine
 from src.sql.semantics.hints import HintsCollector
 from src.sql.semantics.policy_mappings import (
     POLICY_JOINS_KEY,
+    POLICY_VALUE_ENCODINGS_KEY,
     _view_row_fields,
     extract_policy_joins,
     extract_policy_mappings,
+    extract_policy_value_encodings,
     is_policy_view_script,
 )
 
@@ -48,6 +50,17 @@ GO
 CREATE VIEW dbo.policy_lookup_map AS
 SELECT m.a, m.b, m.c, m.d, m.e, m.f, m.g
 FROM (VALUES (N'one', N'two', N'three', N'four', N'five', N'six', N'seven')) AS m (a, b, c, d, e, f, g)
+GO
+"""
+
+VALUE_ENCODINGS_TSQL = """
+CREATE VIEW dbo.policy_value_encodings AS
+SELECT m.table_name, m.column_name, m.semantic_type, m.storage_format, m.match_strategy, m.external_standard, m.confidence, m.evidence, m.query_hint
+FROM (VALUES
+    (N'gen_supplier_master', N'country', N'COUNTRY', N'ISO_3166_1_ALPHA_3', N'UPPER_TRIM_EXACT', N'ISO 3166-1 alpha-3', N'CONFIRMED', N'owner contract', N'Use the ISO alpha-3 code.'),
+    (N'gen_plant_master', N'country_name', N'COUNTRY', N'FREE_TEXT', N'NORMALIZED_TEXT', N'none', N'CONFIRMED', N'feed contract', N'Normalize the supplied text.'),
+    (N'unknown_table', N'country', N'COUNTRY', N'ISO_3166_1_ALPHA_3', N'UPPER_TRIM_EXACT', N'ISO 3166-1 alpha-3', N'CONFIRMED', N'bad', N'drop')
+) AS m (table_name, column_name, semantic_type, storage_format, match_strategy, external_standard, confidence, evidence, query_hint)
 GO
 """
 
@@ -147,6 +160,16 @@ BEGIN SELECT m.a FROM (VALUES (N'gen_supplier_master', N'country', N'IND', N'Ind
     assert [r["stored_value"] for r in extract_policy_mappings([routine], _catalog())] == ["IND"]
 
 
+def test_value_encodings_are_catalog_validated_and_reject_unsafe_mixed_rules() -> None:
+    rows = extract_policy_value_encodings([_script(VALUE_ENCODINGS_TSQL)], _catalog())
+    assert [(r["table"], r["column"], r["storage_format"]) for r in rows] == [
+        ("dbo.gen_supplier_master", "country", "ISO_3166_1_ALPHA_3"),
+        ("dbo.gen_plant_master", "country_name", "FREE_TEXT"),
+    ]
+    unsafe = VALUE_ENCODINGS_TSQL.replace("N'ISO_3166_1_ALPHA_3', N'UPPER_TRIM_EXACT'", "N'MIXED', N'EXACT'", 1)
+    assert len(extract_policy_value_encodings([_script(unsafe)], _catalog())) == 1
+
+
 # ------------------------------------------------------------------------------------------------ the sync
 
 
@@ -176,6 +199,27 @@ async def test_a_sync_writes_the_policy_mappings_of_a_view_script(tmp_path: Path
     hints = json.loads((schema_dir / "column_hints.json").read_text(encoding="utf-8"))
     assert report["column_hints"]["policy_mappings"] == 2 == hints["stats"]["policy_mappings"]
     assert {r["column"] for r in hints["policy_mappings"]} == {"country", "country_name"}
+
+
+@pytest.mark.asyncio
+async def test_a_sync_writes_validated_policy_value_encodings(tmp_path: Path) -> None:
+    schema_dir = tmp_path / "policy_encoding_db" / "schema"
+    schema_dir.mkdir(parents=True)
+    schema_dir.joinpath("schema.json").write_text(json.dumps({
+        "default_schema": "dbo",
+        "tables": [
+            {"name": "gen_supplier_master", "qualified_name": "dbo.gen_supplier_master", "columns": [{"name": "country"}]},
+            {"name": "gen_plant_master", "qualified_name": "dbo.gen_plant_master", "columns": [{"name": "country_name"}]},
+        ],
+    }), encoding="utf-8")
+    report = await mp.run_mining_phase(
+        db_id="policy_encoding_db", engine_key="mssql", routines=[_script(VALUE_ENCODINGS_TSQL)], databases_dir=tmp_path,
+        collect_hints=False,
+    )
+    hints = json.loads((schema_dir / "column_hints.json").read_text(encoding="utf-8"))
+    assert report["column_hints"]["policy_value_encodings"] == 2
+    assert hints["stats"]["policy_value_encodings"] == 2
+    assert hints[POLICY_VALUE_ENCODINGS_KEY][0]["storage_format"] == "ISO_3166_1_ALPHA_3"
 
 
 def test_a_realistic_sized_policy_file_is_read_quickly() -> None:
@@ -257,6 +301,16 @@ def test_hints_document_preserves_v1_without_policy_data_and_bumps_only_when_pre
     v2 = HintsCollector().document("db_x", policy_joins=[{"from_table": "a", "from_column": "id", "to_table": "b", "to_column": "a_id", "confidence": "CONFIRMED", "evidence": "e", "query_hint": "h", "source": "Policy_SP.sql"}])
     assert v2["version"] == 2
     assert v2["stats"]["policy_joins"] == 1 and len(v2[POLICY_JOINS_KEY]) == 1
+
+    v3 = HintsCollector().document("db_x", policy_value_encodings=[{
+        "table": "dbo.gen_supplier_master", "column": "country", "semantic_type": "COUNTRY",
+        "storage_format": "ISO_3166_1_ALPHA_3", "match_strategy": "UPPER_TRIM_EXACT",
+        "external_standard": "ISO 3166-1 alpha-3", "confidence": "CONFIRMED",
+        "evidence": "owner contract", "query_hint": "Use alpha-3", "source": "Policy_SP.sql",
+    }])
+    assert v3["version"] == 2
+    assert v3["stats"]["policy_value_encodings"] == 1
+    assert v3[POLICY_VALUE_ENCODINGS_KEY][0]["storage_format"] == "ISO_3166_1_ALPHA_3"
 
 
 @pytest.mark.asyncio

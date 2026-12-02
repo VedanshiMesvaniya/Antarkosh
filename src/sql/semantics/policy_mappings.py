@@ -26,11 +26,16 @@ from src.sql.sa.routines import Routine
 
 POLICY_MAPPINGS_KEY = "policy_mappings"
 POLICY_JOINS_KEY = "policy_joins"
+POLICY_VALUE_ENCODINGS_KEY = "policy_value_encodings"
 POLICY_PROCEDURE = "policy_getcolumnvaluemappings"
 POLICY_VIEW = "policy_column_value_mappings"
 POLICY_JOIN_VIEW = "policy_confirmed_join_paths"
+POLICY_VALUE_ENCODING_VIEW = "policy_value_encodings"
 MAX_POLICY_ROWS = 500
-MAX_POLICY_JOINS = 500
+# A static policy can legitimately describe more than 500 catalog-valid single-column
+# relationships (QTS currently has 504).  Keep the limit bounded, but do not silently
+# omit the final approved edges from a valid contract.
+MAX_POLICY_JOINS = 1_000
 MAX_FIELD_CHARS = 1_200
 _VALUES_START = re.compile(r"\bFROM\s*\(\s*VALUES\b", re.IGNORECASE)
 _POLICY_NAME = re.compile(r"[^a-z0-9]+")
@@ -49,6 +54,12 @@ def _view_header_re(view_name: str) -> re.Pattern[str]:
 
 _VIEW_HEADER = _view_header_re(POLICY_VIEW)
 _JOIN_VIEW_HEADER = _view_header_re(POLICY_JOIN_VIEW)
+_VALUE_ENCODING_VIEW_HEADER = _view_header_re(POLICY_VALUE_ENCODING_VIEW)
+_STORAGE_FORMATS = frozenset({
+    "ISO_3166_1_ALPHA_3", "ISO_3166_1_ALPHA_2", "FREE_TEXT", "LOOKUP_TABLE",
+    "APPLICATION_ENUM", "BOOLEAN_FLAG", "MIXED", "UNKNOWN",
+})
+_MATCH_STRATEGIES = frozenset({"EXACT", "UPPER_TRIM_EXACT", "NORMALIZED_TEXT", "LOOKUP_JOIN", "NO_AUTOMATIC_FILTER"})
 
 
 def _normalized_name(value: str) -> str:
@@ -118,8 +129,8 @@ def _top_level_rows(body: str) -> Iterable[str]:
         index += 1
 
 
-def _row_fields(row: str) -> list[str] | None:
-    """Parse the seven simple string literals that make up one policy row."""
+def _row_fields(row: str, expected_fields: int = 7) -> list[str] | None:
+    """Parse a fixed number of simple string literals from one policy row."""
     fields: list[str] = []
     token_start = 0
     index = 0
@@ -137,7 +148,7 @@ def _row_fields(row: str) -> list[str] | None:
         elif row[index] == "'":
             index = _skip_quoted(row, index) - 1
         index += 1
-    return fields if len(fields) == 7 else None
+    return fields if len(fields) == expected_fields else None
 
 
 def _statement_end(text: str, start: int) -> int:
@@ -198,8 +209,8 @@ def _split_top_level(text: str, separator: str) -> list[str]:
     return parts
 
 
-def _select_row_fields(select_text: str) -> list[str] | None:
-    """The seven literals of one ``SELECT 'a' AS x, 'b', ... [FROM dual]`` (UNION ALL form), or None."""
+def _select_row_fields(select_text: str, expected_fields: int = 7) -> list[str] | None:
+    """Fixed literals of one ``SELECT 'a' AS x, 'b', ... [FROM dual]`` row, or None."""
     body = re.sub(r"^\s*SELECT\s+", "", select_text, count=1, flags=re.IGNORECASE)
     body = re.sub(r"\s+FROM\s+dual\s*$", "", body.strip(), flags=re.IGNORECASE)
     fields: list[str] = []
@@ -211,11 +222,15 @@ def _select_row_fields(select_text: str) -> list[str] | None:
         if not value or len(value) > MAX_FIELD_CHARS:
             return None
         fields.append(value)
-    return fields if len(fields) == 7 else None
+    return fields if len(fields) == expected_fields else None
 
 
-def _view_row_fields(definition: str, header_re: re.Pattern[str] = _VIEW_HEADER) -> Iterable[list[str]]:
-    """Seven-field rows of the named policy view, whichever literal form it uses."""
+def _view_row_fields(
+    definition: str,
+    header_re: re.Pattern[str] = _VIEW_HEADER,
+    expected_fields: int = 7,
+) -> Iterable[list[str]]:
+    """Fixed-width literal rows of the named policy view, whichever literal form it uses."""
     for header in header_re.finditer(definition):
         end = _statement_end(definition, header.end())
         statement = definition[header.end():end]
@@ -226,12 +241,12 @@ def _view_row_fields(definition: str, header_re: re.Pattern[str] = _VIEW_HEADER)
         if _VALUES_START.search(query):
             for body in _values_bodies(query):
                 for raw_row in _top_level_rows(body):
-                    fields = _row_fields(raw_row)
+                    fields = _row_fields(raw_row, expected_fields)
                     if fields is not None:
                         yield fields
         else:
             for piece in _split_top_level(query, "UNION ALL"):
-                fields = _select_row_fields(piece)
+                fields = _select_row_fields(piece, expected_fields)
                 if fields is not None:
                     yield fields
 
@@ -303,6 +318,63 @@ def extract_policy_mappings(routines: Iterable[Routine], catalog: CatalogIndex |
     return rows
 
 
+def extract_policy_value_encodings(routines: Iterable[Routine], catalog: CatalogIndex | None) -> list[dict[str, str]]:
+    """Read catalog-valid static storage-format rules from ``policy_value_encodings``.
+
+    An encoding is the owner-approved answer to *how is this semantic value stored?*
+    It is intentionally separate from value mappings: a public ISO resolver may use
+    a confirmed standard without copying database values into the policy file.
+    """
+    if catalog is None:
+        return []
+    rows: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for routine in routines:
+        if not _defines_policy_target(routine, POLICY_VALUE_ENCODING_VIEW) or not routine.definition:
+            continue
+        if not _VALUE_ENCODING_VIEW_HEADER.search(routine.definition):
+            continue
+        for fields in _view_row_fields(routine.definition, _VALUE_ENCODING_VIEW_HEADER, expected_fields=9):
+            table_name, column, semantic_type, storage_format, match_strategy, external_standard, confidence, evidence, query_hint = fields
+            confidence = confidence.upper()
+            storage_format = storage_format.upper()
+            match_strategy = match_strategy.upper()
+            table = catalog.resolve_table(table_name)
+            if (
+                confidence not in _CONFIDENCE
+                or storage_format not in _STORAGE_FORMATS
+                or match_strategy not in _MATCH_STRATEGIES
+                or table is None
+                or not catalog.has_column(table, column)
+            ):
+                continue
+            # Unknown/mixed storage is valuable metadata, but must never silently
+            # become a permissive filter rule.
+            if storage_format in {"MIXED", "UNKNOWN"} and (
+                match_strategy != "NO_AUTOMATIC_FILTER" or confidence != "UNRESOLVED"
+            ):
+                continue
+            key = (table.lower(), column.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append({
+                "table": table,
+                "column": column.lower(),
+                "semantic_type": semantic_type.upper(),
+                "storage_format": storage_format,
+                "match_strategy": match_strategy,
+                "external_standard": external_standard,
+                "confidence": confidence,
+                "evidence": evidence,
+                "query_hint": query_hint,
+                "source": routine.name,
+            })
+            if len(rows) >= MAX_POLICY_ROWS:
+                return rows
+    return rows
+
+
 def extract_policy_joins(routines: Iterable[Routine], catalog: CatalogIndex | None) -> list[dict[str, str]]:
     """Extract explicitly ``CONFIRMED``, catalog-valid joins from ``policy_confirmed_join_paths``.
 
@@ -359,8 +431,11 @@ __all__ = [
     "POLICY_JOIN_VIEW",
     "POLICY_MAPPINGS_KEY",
     "POLICY_PROCEDURE",
+    "POLICY_VALUE_ENCODINGS_KEY",
+    "POLICY_VALUE_ENCODING_VIEW",
     "POLICY_VIEW",
     "extract_policy_joins",
     "extract_policy_mappings",
+    "extract_policy_value_encodings",
     "is_policy_view_script",
 ]

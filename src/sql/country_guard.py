@@ -174,6 +174,18 @@ def _load_policy_mapping_rows(db_id: str) -> list[dict[str, Any]]:
         return []
 
 
+def _load_policy_value_encoding_rows(db_id: str) -> list[dict[str, Any]]:
+    """Validated static storage rules written by sync; never reads policy SQL or database rows at query time."""
+    try:
+        from src.sql.knowledge.loaders import get_knowledge_path
+
+        doc = json.loads(get_knowledge_path("column_hints", db_id=db_id).read_text(encoding="utf-8"))
+        rows = doc.get("policy_value_encodings") or []
+        return [r for r in rows if isinstance(r, dict)]
+    except Exception:  # noqa: BLE001 - optional evidence
+        return []
+
+
 def _policy_country_rows(db_id: str) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
     """``(usable, unresolved)``: ``(bare table, column)`` of policy rows that talk about a country.
 
@@ -192,7 +204,23 @@ def _policy_country_rows(db_id: str) -> tuple[set[tuple[str, str]], set[tuple[st
             usable.add(key)
         elif confidence == "UNRESOLVED":
             unresolved.add(key)
-    return usable, unresolved - usable
+    # Structured encodings are authoritative for storage safety.  In particular,
+    # an old general mapping that calls a column "country" must not overrule a
+    # later `MIXED`/`UNKNOWN` + `NO_AUTOMATIC_FILTER` encoding.
+    for row in _load_policy_value_encoding_rows(db_id):
+        if str(row.get("semantic_type", "")).upper() != "COUNTRY":
+            continue
+        key = (_bare_table(row.get("table", "")), str(row.get("column", "")).lower())
+        confidence = str(row.get("confidence", "")).upper()
+        storage = str(row.get("storage_format", "")).upper()
+        strategy = str(row.get("match_strategy", "")).upper()
+        if not all(key) or confidence == "UNRESOLVED" or storage in {"MIXED", "UNKNOWN"} or strategy == "NO_AUTOMATIC_FILTER":
+            usable.discard(key)
+            unresolved.add(key)
+        elif confidence in {"CONFIRMED", "INFERRED"}:
+            unresolved.discard(key)
+            usable.add(key)
+    return usable, unresolved
 
 
 def _policy_country_columns(db_id: str) -> set[tuple[str, str]]:
@@ -224,9 +252,43 @@ def _extract_exact_country_rules(row: dict[str, Any], ref: dict[str, tuple[str, 
 
 
 def _policy_storage_rules(db_id: str) -> dict[tuple[str, str], _PolicyStorageRule]:
-    """Trusted storage-format rules per ``(bare table, column)`` from ``column_hints.json``."""
+    """Trusted storage-format rules per ``(bare table, column)`` from validated static policy metadata."""
     ref = _reference()
     rules: dict[tuple[str, str], _PolicyStorageRule] = {}
+
+    # Structured encodings take precedence over prose mappings.  A confirmed public
+    # standard is enough to resolve public names to their public code; it does not
+    # import or inspect a single database value.
+    for row in _load_policy_value_encoding_rows(db_id):
+        confidence = str(row.get("confidence", "")).upper()
+        if confidence not in {"CONFIRMED", "INFERRED"} or str(row.get("semantic_type", "")).upper() != "COUNTRY":
+            continue
+        table = _bare_table(row.get("table", ""))
+        column = str(row.get("column", "")).strip().lower()
+        storage = str(row.get("storage_format", "")).upper()
+        strategy = str(row.get("match_strategy", "")).upper()
+        if not table or not column:
+            continue
+        if storage == "ISO_3166_1_ALPHA_3" and strategy in {"EXACT", "UPPER_TRIM_EXACT"}:
+            exact = {country: (spellings[1],) for country, spellings in ref.items() if len(spellings) >= 2}
+            allows_free_text = False
+        elif storage == "ISO_3166_1_ALPHA_2" and strategy in {"EXACT", "UPPER_TRIM_EXACT"}:
+            exact = {country: (spellings[2],) for country, spellings in ref.items() if len(spellings) >= 3}
+            allows_free_text = False
+        elif storage == "FREE_TEXT" and strategy == "NORMALIZED_TEXT":
+            exact = {}
+            allows_free_text = True
+        else:
+            continue
+        rules[(table, column)] = _PolicyStorageRule(
+            table=table,
+            column=column,
+            confidence=confidence,
+            allows_free_text=allows_free_text,
+            exact_by_country=exact,
+            summary=str(row.get("query_hint") or row.get("storage_format") or ""),
+        )
+
     for row in _load_policy_mapping_rows(db_id):
         confidence = str(row.get("confidence", "")).upper()
         if confidence not in {"CONFIRMED", "INFERRED"}:
@@ -241,29 +303,19 @@ def _policy_storage_rules(db_id: str) -> dict[tuple[str, str], _PolicyStorageRul
         allows_free_text = bool(_FREE_TEXT_HINT_RE.search(text))
         exact = {} if allows_free_text else _extract_exact_country_rules(row, ref)
         existing = rules.get((table, column))
-        # Prefer CONFIRMED over INFERRED, and preserve any explicit free-text allowance
+        # A structured encoding is authoritative.  Its exact format must not be
+        # weakened by general prose such as "code or free text" in a mapping row.
         if existing is not None:
-            merged_exact = dict(existing.exact_by_country)
-            for k, vals in exact.items():
-                merged_exact[k] = tuple(dict.fromkeys([*merged_exact.get(k, ()), *vals]))
-            conf = "CONFIRMED" if "CONFIRMED" in (existing.confidence, confidence) else "INFERRED"
-            rules[(table, column)] = _PolicyStorageRule(
-                table=table,
-                column=column,
-                confidence=conf,
-                allows_free_text=existing.allows_free_text or allows_free_text,
-                exact_by_country=merged_exact,
-                summary=str(row.get("query_hint") or row.get("meaning") or row.get("stored_value") or ""),
-            )
-        else:
-            rules[(table, column)] = _PolicyStorageRule(
-                table=table,
-                column=column,
-                confidence=confidence,
-                allows_free_text=allows_free_text,
-                exact_by_country={k: tuple(dict.fromkeys(v)) for k, v in exact.items()},
-                summary=str(row.get("query_hint") or row.get("meaning") or row.get("stored_value") or ""),
-            )
+            continue
+        # Prefer CONFIRMED over INFERRED, and preserve any explicit free-text allowance
+        rules[(table, column)] = _PolicyStorageRule(
+            table=table,
+            column=column,
+            confidence=confidence,
+            allows_free_text=allows_free_text,
+            exact_by_country={k: tuple(dict.fromkeys(v)) for k, v in exact.items()},
+            summary=str(row.get("query_hint") or row.get("meaning") or row.get("stored_value") or ""),
+        )
     return rules
 
 
@@ -339,7 +391,7 @@ def _column_of(node: exp.Expression) -> exp.Column | None:
 
 
 def _country_compares(select: exp.Select, spellings: set[str]):
-    """``(column, literal)`` for every predicate of this SELECT that compares a column with one of the country's spellings."""
+    """``(column, literal, is_like)`` for country comparisons directly owned by this SELECT."""
     roots: list[exp.Expression] = []
     where = select.args.get("where")
     if where is not None:
@@ -366,7 +418,7 @@ def _country_compares(select: exp.Select, spellings: set[str]):
             for value in values:
                 text = _literal_value(value)
                 if text and text in spellings:
-                    yield col, text
+                    yield col, text, isinstance(cond, (exp.Like, exp.ILike))
                     break
 
 
@@ -391,7 +443,7 @@ def misplaced_country_filters(sql: str, query: str, dialect: str, db_id: str) ->
                     if tbl.alias:
                         names[tbl.alias.lower()] = bare
             tables = set(names.values())
-            for col, _text in _country_compares(select, spellings):
+            for col, _text, _is_like in _country_compares(select, spellings):
                 qualifier = col.table.lower()
                 table = names.get(qualifier) if qualifier else (next(iter(tables)) if len(tables) == 1 else None)
                 if table is None:
@@ -426,7 +478,7 @@ def policy_storage_mismatches(sql: str, query: str, dialect: str, db_id: str) ->
                     if tbl.alias:
                         names[tbl.alias.lower()] = bare
             tables = set(names.values())
-            for col, text in _country_compares(select, spellings):
+            for col, text, is_like in _country_compares(select, spellings):
                 qualifier = col.table.lower()
                 table = names.get(qualifier) if qualifier else (next(iter(tables)) if len(tables) == 1 else None)
                 if table is None:
@@ -436,10 +488,11 @@ def policy_storage_mismatches(sql: str, query: str, dialect: str, db_id: str) ->
                     continue
                 country_key = by_spelling.get(text)
                 expected = rule.exact_by_country.get(country_key or "")
-                if expected and text not in expected:
+                if expected and (text not in expected or is_like):
                     shown_expected = ", ".join(f"'{v.upper()}'" for v in expected)
+                    condition = "an exact comparison" if is_like else f"'{text}'"
                     found.append(
-                        f"{table}.{col.name.lower()} ({rule.confidence} policy maps {country_key} to {shown_expected}, not '{text}')"
+                        f"{table}.{col.name.lower()} ({rule.confidence} policy requires {condition} to use {shown_expected} for {country_key})"
                     )
         return list(dict.fromkeys(found))
     except Exception as exc:  # noqa: BLE001
@@ -579,7 +632,7 @@ def _populate_cte_outputs(
         sel = cte.this
         names, real_tables, cte_refs = _select_own_tables(sel, cte_names)
         country_tables: set[str] = set()
-        for col, _ in _country_compares(sel, spellings):
+        for col, _, _is_like in _country_compares(sel, spellings):
             resolved = _resolve_col_ref(col, names, real_tables, cte_outputs, cte_refs)
             if resolved is not None:
                 country_tables.add(resolved[0])
@@ -672,7 +725,7 @@ def unapproved_country_routes(
             names, real_tables, cte_refs = _select_own_tables(sel, cte_names)
             c_tables: set[str] = set()
             ambiguous = False
-            for col, _ in _country_compares(sel, spellings):
+            for col, _, _is_like in _country_compares(sel, spellings):
                 resolved = _resolve_col_ref(col, names, real_tables, cte_outputs, cte_refs)
                 if resolved is not None:
                     c_tables.add(resolved[0])
