@@ -458,13 +458,14 @@ def misplaced_country_filters(sql: str, query: str, dialect: str, db_id: str) ->
 
 
 def policy_storage_mismatches(sql: str, query: str, dialect: str, db_id: str) -> list[str]:
-    """Return mismatches when an explicit policy mapping defines a column's stored code and SQL uses a different spelling."""
+    """Return unsafe country filters: a wrong documented code or a policy-unresolved representation."""
     try:
         named = country_spellings(query)
         if not sql or not named:
             return []
         rules = _policy_storage_rules(db_id)
-        if not rules:
+        unresolved = _policy_country_rows(db_id)[1]
+        if not rules and not unresolved:
             return []
         spellings = {s for vals in named.values() for s in vals}
         by_spelling = {sp: name.lower() for name, vals in named.items() for sp in vals}
@@ -483,7 +484,13 @@ def policy_storage_mismatches(sql: str, query: str, dialect: str, db_id: str) ->
                 table = names.get(qualifier) if qualifier else (next(iter(tables)) if len(tables) == 1 else None)
                 if table is None:
                     continue
-                rule = rules.get((table, col.name.lower()))
+                key = (table, col.name.lower())
+                if key in unresolved:
+                    found.append(
+                        f"{table}.{col.name.lower()} (policy leaves its stored country representation unresolved; automatic filtering is not allowed)"
+                    )
+                    continue
+                rule = rules.get(key)
                 if rule is None or rule.allows_free_text or not rule.exact_by_country:
                     continue
                 country_key = by_spelling.get(text)
@@ -945,7 +952,7 @@ def feedback(
     if route_issues:
         parts.append(f"The SQL has no verified route for the country filter ({'; '.join(route_issues)}).")
     if storage_issues:
-        parts.append(f"The SQL country value violates static policy mapping ({'; '.join(storage_issues)}).")
+        parts.append(f"The SQL country filter violates static policy ({'; '.join(storage_issues)}).")
     if options:
         parts.append(
             f"A column that holds a country is {', '.join(f'`{c}`' for c in options)}; "
@@ -987,6 +994,10 @@ def country_filter_hint(db_id: str, query: str, shown_tables: Iterable[str]) -> 
                     if vals:
                         shown = ", ".join(f"'{v.upper()}'" for v in vals)
                         policy_notes.append(f"`{col_ref}` [{rule.confidence} policy]: use {shown} for {cname_lower}")
+            elif rule is not None and rule.allows_free_text:
+                policy_notes.append(
+                    f"`{col_ref}` [{rule.confidence} policy]: {rule.summary or 'use normalized exact user-provided text'}"
+                )
             else:
                 has_unresolved_storage = True
         lines = [

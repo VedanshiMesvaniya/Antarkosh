@@ -130,6 +130,37 @@ def test_prompt_uses_relevant_static_mapping_but_not_unresolved_or_unrequested_s
     assert "never add an active/status filter unless the user explicitly asks" in prompt
 
 
+def test_prompt_uses_database_neutral_value_encodings_and_names_unresolved_storage(monkeypatch):
+    monkeypatch.setattr(pb, "get_raw_column_hints", lambda db_id: {
+        "policy_value_encodings": [
+            {
+                "table": "dbo.orders", "column": "record_status", "semantic_type": "STATUS",
+                "storage_format": "APPLICATION_ENUM", "match_strategy": "EXACT", "confidence": "CONFIRMED",
+                "query_hint": "Use only the documented status mapping.",
+            },
+            {
+                "table": "dbo.parts", "column": "unit_of_measure", "semantic_type": "UNIT",
+                "storage_format": "MIXED", "match_strategy": "NO_AUTOMATIC_FILTER", "confidence": "UNRESOLVED",
+                "query_hint": "Do not assume a unit code or label.",
+            },
+        ],
+    })
+    dialect = MagicMock(name="dialect")
+    dialect.name = "SQL Server"
+    dialect.date_functions = "GETDATE()"
+    schema = "orders: id(int), record_status(varchar)\n\nparts: id(int), unit_of_measure(varchar)"
+
+    status_prompt = pb.build_sql_prompt("show orders by status", schema, dialect, db_id="any_database")
+    assert "Static policy storage rules" in status_prompt
+    assert "orders.record_status" in status_prompt
+    assert "parts.unit_of_measure" not in status_prompt
+
+    unit_prompt = pb.build_sql_prompt("show parts by unit", schema, dialect, db_id="any_database")
+    assert "parts.unit_of_measure" in unit_prompt
+    assert "UNRESOLVED policy" in unit_prompt
+    assert "do not invent a value, alias, join, or filter" in unit_prompt
+
+
 def test_policy_parser_never_executes_sql_even_when_script_contains_executable_looking_statements() -> None:
     from src.sql.semantics.policy_mappings import extract_policy_joins
 

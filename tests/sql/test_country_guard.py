@@ -464,6 +464,46 @@ def test_confirmed_iso_alpha3_encoding_applies_to_every_public_country_and_requi
     assert cg.policy_storage_mismatches("SELECT 1 FROM suppliers WHERE country = 'MEX'", mexico, "sqlite", DB) == []
 
 
+def test_confirmed_free_text_country_encoding_keeps_user_text_and_does_not_claim_iso(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _index_with_two_country_tables(monkeypatch)
+    _mode(monkeypatch, True)
+    monkeypatch.setattr(cg, "_load_policy_mapping_rows", lambda db_id: [])
+    monkeypatch.setattr(cg, "_load_policy_value_encoding_rows", lambda db_id: [{
+        "table": "dbo.plants", "column": "country_name", "semantic_type": "COUNTRY",
+        "storage_format": "FREE_TEXT", "match_strategy": "NORMALIZED_TEXT",
+        "external_standard": "none", "confidence": "CONFIRMED",
+        "evidence": "plant input contract", "query_hint": "Use normalized exact user-provided text.",
+    }])
+    hint = cg.country_filter_hint(DB, INDIA, {"plants"})
+    assert "normalized exact user-provided text" in hint
+    assert "'IND'" not in hint
+    assert cg.policy_storage_mismatches(
+        "SELECT 1 FROM plants WHERE country_name = 'India'", INDIA, "sqlite", DB
+    ) == []
+
+
+def test_unresolved_policy_country_encoding_refuses_an_automatic_filter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _index_with_two_country_tables(monkeypatch)
+    _mode(monkeypatch, True)
+    monkeypatch.setattr(cg, "_load_policy_mapping_rows", lambda db_id: [])
+    monkeypatch.setattr(cg, "_load_policy_value_encoding_rows", lambda db_id: [{
+        "table": "dbo.plants", "column": "country_name", "semantic_type": "COUNTRY",
+        "storage_format": "MIXED", "match_strategy": "NO_AUTOMATIC_FILTER",
+        "external_standard": "none", "confidence": "UNRESOLVED",
+        "evidence": "format is not defined", "query_hint": "Do not create an automatic filter.",
+    }])
+    issues = cg.policy_storage_mismatches(
+        "SELECT 1 FROM plants WHERE country_name LIKE '%India%'", INDIA, "sqlite", DB
+    )
+    assert issues == [
+        "plants.country_name (policy leaves its stored country representation unresolved; automatic filtering is not allowed)"
+    ]
+
+
 @pytest.mark.asyncio
 async def test_token_budget_fallback_and_delta_repair_reject_unapproved_country_routes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

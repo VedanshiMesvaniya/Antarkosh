@@ -811,6 +811,84 @@ def _policy_mapping_block(db_id: str, query: str, shown_tables: set[str]) -> str
     )
 
 
+def _policy_value_encoding_block(db_id: str, query: str, shown_tables: set[str]) -> str:
+    """Return query-relevant static storage rules for any database's documented columns.
+
+    This is intentionally prompt guidance, not a live-value resolver.  In
+    particular an ``UNRESOLVED`` row is surfaced only when the question names
+    that column/type, so the model knows it must not invent a literal or a
+    matching strategy.  The country guard separately performs deterministic
+    validation for country SQL.
+    """
+    try:
+        encodings = get_raw_column_hints(db_id).get("policy_value_encodings", [])
+    except Exception:  # noqa: BLE001 - optional prompt context must never break a request
+        return ""
+    if not isinstance(encodings, list) or not shown_tables:
+        return ""
+
+    visible_tables = {_bare_table_name(table) for table in shown_tables}
+    query_words = {
+        stem_word(word)
+        for word in re.findall(r"[a-z0-9]+", query.lower())
+        if len(word) >= 3 and word not in _POLICY_STOP_WORDS
+    }
+    if not query_words:
+        return ""
+
+    confidence_rank = {"CONFIRMED": 2, "INFERRED": 1, "UNRESOLVED": 0}
+    scored: list[tuple[int, int, dict[str, str]]] = []
+    for row in encodings:
+        if not isinstance(row, dict):
+            continue
+        confidence = str(row.get("confidence", "")).upper()
+        table = _policy_text(row.get("table"))
+        column = _policy_text(row.get("column"))
+        semantic_type = _policy_text(row.get("semantic_type"))
+        if (
+            confidence not in confidence_rank
+            or not table
+            or not column
+            or _bare_table_name(table) not in visible_tables
+        ):
+            continue
+        searchable = " ".join(
+            _policy_text(row.get(field)).lower().replace("_", " ")
+            for field in ("column", "semantic_type", "storage_format", "match_strategy", "query_hint")
+        )
+        policy_words = {
+            stem_word(word) for word in re.findall(r"[a-z0-9]+", searchable) if len(word) >= 3
+        }
+        score = len(query_words & policy_words)
+        if score:
+            scored.append((score, confidence_rank[confidence], {
+                "table": table,
+                "column": column,
+                "semantic_type": semantic_type,
+                "storage_format": _policy_text(row.get("storage_format")),
+                "match_strategy": _policy_text(row.get("match_strategy")),
+                "confidence": confidence,
+                "query_hint": _policy_text(row.get("query_hint")),
+            }))
+    if not scored:
+        return ""
+
+    scored.sort(key=lambda item: (-item[0], -item[1], item[2]["table"], item[2]["column"]))
+    lines: list[str] = []
+    for _, _, row in scored[:_POLICY_PROMPT_MAX_ROWS]:
+        guidance = f" SQL guidance: {row['query_hint']}" if row["query_hint"] else ""
+        lines.append(
+            f"- `{row['table']}.{row['column']}` [{row['confidence']} policy]: "
+            f"{row['semantic_type']} stored as {row['storage_format']}; match strategy: {row['match_strategy']}.{guidance}"
+        )
+    return (
+        "\n\nStatic policy storage rules (local authored metadata, not live query results):\n"
+        "Use only the documented matching strategy. An UNRESOLVED or NO_AUTOMATIC_FILTER rule means do not invent a value, "
+        "alias, join, or filter; ask for a documented mapping or return NO_SQL.\n"
+        + "\n".join(lines)
+    )
+
+
 # Largest whole-database relationship map (in characters, about 4 per token) that may be placed in the prompt when no
 # per-table scoping is possible. A small database fits and behaves exactly as before; a large one (hundreds of tables)
 # would add thousands of tokens and push the prompt over the free-tier limits of the fallback models, so it is left out.
@@ -1110,6 +1188,8 @@ Schema:
     system_prompt += _soft_delete_block(db_id, query, shown_tables, dialect)
     policy_mappings_text = _policy_mapping_block(db_id, query, shown_tables)
     system_prompt += policy_mappings_text
+    policy_value_encodings_text = _policy_value_encoding_block(db_id, query, shown_tables)
+    system_prompt += policy_value_encodings_text
     # With auto_country_guard_apply on: candidate country columns, verified-route requirement, and any explicit policy storage mapping; "" otherwise.
     system_prompt += country_guard.country_filter_hint(db_id, query, {_bare_table_name(t) for t in shown_tables})
 
@@ -1140,6 +1220,7 @@ Schema:
             "behavioral_atlas": behavioral_atlas_text,
             "column_glossary": column_glossary,
             "policy_mappings": policy_mappings_text,
+            "policy_value_encodings": policy_value_encodings_text,
             "relationships": rels_to_inject or "",
             "readability_rules": readability_text,
             "total_prompt": system_prompt,
