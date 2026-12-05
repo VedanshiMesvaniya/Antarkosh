@@ -571,6 +571,41 @@ def _approved_join_edges(db_id: str, extra_schema: str = "") -> tuple[set[frozen
     return col_edges, table_adj
 
 
+def _composite_key_groups(db_id: str) -> list[frozenset[frozenset[tuple[str, str]]]]:
+    """Composite keys the policy confirmed: each is the set of its column pairs, a pair being ``{(table, column), (table, column)}``.
+
+    Empty when the policy has none (every database without ``policy_confirmed_composite_join_paths``), so nothing changes there.
+    """
+    groups: list[frozenset[frozenset[tuple[str, str]]]] = []
+    try:
+        from src.sql.prompt_builder import get_confirmed_policy_composite_joins
+
+        for g in get_confirmed_policy_composite_joins(db_id) or ():
+            pairs = frozenset(
+                frozenset({(_bare_table(g["from_table"]), fc), (_bare_table(g["to_table"]), tc)}) for fc, tc in g["pairs"]
+            )
+            if len(pairs) >= 2:
+                groups.append(pairs)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Composite policy joins unreadable for %s: %s", db_id, exc)
+    return groups
+
+
+def _partial_composite_keys(
+    used: set[frozenset[tuple[str, str]]],
+    groups: list[frozenset[frozenset[tuple[str, str]]]],
+) -> list[str]:
+    """A SELECT that equates some, but not all, columns of a confirmed composite key matches the wrong rows."""
+    issues: list[str] = []
+    for group in groups:
+        present = {pair for pair in group if pair in used}
+        if present and len(present) < len(group):
+            tables = sorted({t for pair in group for t, _ in pair})
+            columns = ", ".join(sorted({c for pair in group for _, c in pair}))
+            issues.append(f"join between {' and '.join(tables)} uses only part of a composite key ({columns}); join on all of its columns")
+    return issues
+
+
 def _select_own_tables(select: exp.Select, cte_names: set[str]) -> tuple[dict[str, str], set[str], list[tuple[str, str]]]:
     """Return ``(alias_or_name -> real_table, real_tables, cte_references)`` for ``select``'s own FROM/JOIN level."""
     names: dict[str, str] = {}
@@ -722,6 +757,7 @@ def unapproved_country_routes(
         _populate_cte_outputs(ast, spellings, cte_names, cte_outputs)
 
         col_edges, _table_adj = _approved_join_edges(db_id, extra_schema)
+        composite_groups = _composite_key_groups(db_id)
         issues: list[str] = []
 
         selects = list(ast.find_all(exp.Select))
@@ -808,6 +844,7 @@ def unapproved_country_routes(
                 continue
 
             used_approved_pairs: set[frozenset[str]] = set()
+            equated_columns: set[frozenset[tuple[str, str]]] = set()  # every column-to-column equality joining two tables here
 
             # Check explicit JOINs
             for join in joins:
@@ -825,6 +862,7 @@ def unapproved_country_routes(
                         for other_t in real_tables:
                             if joined_tbl and other_t != joined_tbl and frozenset({(joined_tbl, cname), (other_t, cname)}) in col_edges:
                                 used_approved_pairs.add(frozenset((joined_tbl, other_t)))
+                                equated_columns.add(frozenset({(joined_tbl, cname), (other_t, cname)}))
                                 matched_using = True
                     if not matched_using:
                         issues.append("JOIN USING predicate is not an approved relationship")
@@ -848,6 +886,7 @@ def unapproved_country_routes(
                     if l_res[0] == r_res[0]:
                         continue
                     eq_pairs.append((l_res, r_res))
+                    equated_columns.add(frozenset({l_res, r_res}))
                     if frozenset({l_res, r_res}) in col_edges:
                         used_approved_pairs.add(frozenset((l_res[0], r_res[0])))
                     else:
@@ -869,6 +908,7 @@ def unapproved_country_routes(
                         l_res = _resolve_col_ref(lc, names, real_tables, cte_outputs, cte_refs)
                         r_res = _resolve_col_ref(rc, names, real_tables, cte_outputs, cte_refs)
                         if l_res and r_res and l_res[0] != r_res[0]:
+                            equated_columns.add(frozenset({l_res, r_res}))
                             if frozenset({l_res, r_res}) in col_edges:
                                 used_approved_pairs.add(frozenset((l_res[0], r_res[0])))
                             else:
@@ -878,10 +918,15 @@ def unapproved_country_routes(
             for l_res, r_res in correlated_edges:
                 if l_res[0] == r_res[0]:
                     continue
+                equated_columns.add(frozenset({l_res, r_res}))
                 if frozenset({l_res, r_res}) in col_edges:
                     used_approved_pairs.add(frozenset((l_res[0], r_res[0])))
                 else:
                     issues.append(f"join {l_res[0]}.{l_res[1]} = {r_res[0]}.{r_res[1]} is not an approved relationship")
+
+            # A confirmed composite key must be joined on all of its columns, or it matches the wrong rows.
+            if composite_groups:
+                issues.extend(_partial_composite_keys(equated_columns, composite_groups))
 
             # Check complete approved path from country-filter table(s) to every metric/target table in this query
             target_tables = _metric_tables_in_select(sel, names, real_tables, cte_outputs, cte_refs)

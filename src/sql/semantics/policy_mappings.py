@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from typing import Any
 
 from src.sql.mining.catalog_index import CatalogIndex
 from src.sql.sa.routines import Routine
@@ -27,10 +28,14 @@ from src.sql.sa.routines import Routine
 POLICY_MAPPINGS_KEY = "policy_mappings"
 POLICY_JOINS_KEY = "policy_joins"
 POLICY_VALUE_ENCODINGS_KEY = "policy_value_encodings"
+POLICY_COMPOSITE_JOINS_KEY = "policy_composite_joins"
 POLICY_PROCEDURE = "policy_getcolumnvaluemappings"
 POLICY_VIEW = "policy_column_value_mappings"
 POLICY_JOIN_VIEW = "policy_confirmed_join_paths"
 POLICY_VALUE_ENCODING_VIEW = "policy_value_encodings"
+POLICY_COMPOSITE_JOIN_VIEW = "policy_confirmed_composite_join_paths"
+MAX_POLICY_COMPOSITE_JOINS = 200
+MAX_COMPOSITE_COLUMNS = 4
 MAX_POLICY_ROWS = 500
 # A static policy can legitimately describe more than 500 catalog-valid single-column
 # relationships (QTS currently has 504).  Keep the limit bounded, but do not silently
@@ -55,6 +60,7 @@ def _view_header_re(view_name: str) -> re.Pattern[str]:
 _VIEW_HEADER = _view_header_re(POLICY_VIEW)
 _JOIN_VIEW_HEADER = _view_header_re(POLICY_JOIN_VIEW)
 _VALUE_ENCODING_VIEW_HEADER = _view_header_re(POLICY_VALUE_ENCODING_VIEW)
+_COMPOSITE_JOIN_VIEW_HEADER = _view_header_re(POLICY_COMPOSITE_JOIN_VIEW)
 _STORAGE_FORMATS = frozenset({
     "ISO_3166_1_ALPHA_3", "ISO_3166_1_ALPHA_2", "FREE_TEXT", "LOOKUP_TABLE",
     "APPLICATION_ENUM", "BOOLEAN_FLAG", "MIXED", "UNKNOWN",
@@ -424,9 +430,76 @@ def extract_policy_joins(routines: Iterable[Routine], catalog: CatalogIndex | No
     return joins
 
 
+
+def _composite_columns(raw: str) -> list[str] | None:
+    """``"fob_id, fob_seq"`` -> ``["fob_id", "fob_seq"]``; None unless it is 2 to 4 distinct, non-empty names."""
+    parts = [part.strip().strip("[]`\"").lower() for part in raw.split(",")]
+    if not 2 <= len(parts) <= MAX_COMPOSITE_COLUMNS or not all(parts) or len(set(parts)) != len(parts):
+        return None
+    return parts
+
+
+def extract_policy_composite_joins(routines: Iterable[Routine], catalog: CatalogIndex | None) -> list[dict[str, Any]]:
+    """Extract explicitly ``CONFIRMED``, catalog-valid composite joins from ``policy_confirmed_composite_join_paths``.
+
+    Contract 1.0 keeps ``policy_confirmed_join_paths`` to one column per side, because either part of a composite key alone
+    matches the wrong rows. This optional extra view carries the keys that only mean something as a whole: the columns are a
+    comma-separated list of the same length (2 to 4) on both sides, matched by position. Only static literal rows are read;
+    inferred, unresolved, self-referential, duplicate, length-mismatched or unknown table/column rows are discarded. Nothing is
+    read when the view is absent, so a database without it behaves exactly as before.
+    """
+    if catalog is None:
+        return []
+    joins: list[dict[str, Any]] = []
+    seen: set[frozenset[tuple[tuple[str, str], tuple[str, str]]]] = set()
+    for routine in routines:
+        if not _defines_policy_target(routine, POLICY_COMPOSITE_JOIN_VIEW) or not routine.definition:
+            continue
+        if not _COMPOSITE_JOIN_VIEW_HEADER.search(routine.definition):
+            continue
+        for fields in _view_row_fields(routine.definition, _COMPOSITE_JOIN_VIEW_HEADER):
+            from_table_raw, from_cols_raw, to_table_raw, to_cols_raw, confidence, evidence, query_hint = fields
+            if confidence.upper() != "CONFIRMED":
+                continue
+            from_table = catalog.resolve_table(from_table_raw)
+            to_table = catalog.resolve_table(to_table_raw)
+            if from_table is None or to_table is None or from_table == to_table:
+                continue
+            from_cols = _composite_columns(from_cols_raw)
+            to_cols = _composite_columns(to_cols_raw)
+            if from_cols is None or to_cols is None or len(from_cols) != len(to_cols):
+                continue
+            if not all(catalog.has_column(from_table, c) for c in from_cols) or not all(catalog.has_column(to_table, c) for c in to_cols):
+                continue
+            pairs = frozenset(
+                tuple(sorted(((from_table.lower(), a), (to_table.lower(), b))))  # type: ignore[arg-type]
+                for a, b in zip(from_cols, to_cols, strict=True)
+            )
+            if pairs in seen:
+                continue
+            seen.add(pairs)
+            joins.append({
+                "from_table": from_table,
+                "from_columns": from_cols,
+                "to_table": to_table,
+                "to_columns": to_cols,
+                "confidence": "CONFIRMED",
+                "evidence": evidence,
+                "query_hint": query_hint,
+                "source": routine.name,
+            })
+            if len(joins) >= MAX_POLICY_COMPOSITE_JOINS:
+                return joins
+    return joins
+
+
 __all__ = [
+    "MAX_COMPOSITE_COLUMNS",
+    "MAX_POLICY_COMPOSITE_JOINS",
     "MAX_POLICY_JOINS",
     "MAX_POLICY_ROWS",
+    "POLICY_COMPOSITE_JOINS_KEY",
+    "POLICY_COMPOSITE_JOIN_VIEW",
     "POLICY_JOINS_KEY",
     "POLICY_JOIN_VIEW",
     "POLICY_MAPPINGS_KEY",
@@ -434,6 +507,7 @@ __all__ = [
     "POLICY_VALUE_ENCODINGS_KEY",
     "POLICY_VALUE_ENCODING_VIEW",
     "POLICY_VIEW",
+    "extract_policy_composite_joins",
     "extract_policy_joins",
     "extract_policy_mappings",
     "extract_policy_value_encodings",

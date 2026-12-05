@@ -77,6 +77,7 @@ Evidence names the source object or document; it must not contain result data.
 | `policy_sensitive_columns` | `table_name, column_name, category` | Personal, financial, credential, or confidential columns. |
 | `policy_label_functions` | `function_name, parameters, returns, reads_tables` | Lists existing database label functions; it does not invoke them. |
 | `policy_view_list` | `view_name, reads_tables` | Lists existing application views. |
+| `policy_confirmed_composite_join_paths` | `from_table, from_columns, to_table, to_columns, confidence, evidence, query_hint` | Extension to contract 1.0. A key that only means something as a whole (for example `fob_id, fob_seq`). Columns are comma-separated lists of 2 to 4 names, the same length on both sides, matched by position. Only `CONFIRMED` rows are read. |
 
 ## Allowed value sets
 
@@ -139,6 +140,8 @@ coded column. A static policy never profiles live values to decide which case ap
 Matching names, matching data types, and matching observed values are not relationship
 evidence. Only a declared foreign key, application contract/code, or documented
 business rule may create a `CONFIRMED` row in `policy_confirmed_join_paths`.
+
+A composite key is approved only as a whole: as one `CONFIRMED` row of the optional `policy_confirmed_composite_join_paths` view, which Antarkosh stores as one item, shows as one join (`a+b->t.a+b`), and enforces in the country guard (a join that equates only part of the key is refused). If the view is absent nothing changes. Any other composite relationship belongs only in `policy_join_paths`.
 
 Composite relationships belong only in `policy_join_paths` in contract 1.0. Do not
 split a composite key into individual approved joins; either single column may match

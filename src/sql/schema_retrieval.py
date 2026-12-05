@@ -163,6 +163,7 @@ def format_scoped_relationships(
         for w in ("created by", "creator", "updated by", "who entered", "who deleted")
     )
     grouped: dict[str, list[str]] = {}
+    shown_composite: set[tuple[str, str, tuple[tuple[str, str], ...]]] = set()
     for r in raw_rels:
         frm = (r.get("from_table") or "").lower()
         to = (r.get("to_table") or "").lower()
@@ -173,6 +174,14 @@ def format_scoped_relationships(
         if frm not in active_tables or to not in active_tables:
             continue
         if not include_audit and to == "users" and str(fcol).lower() in ("created_id", "updated_id", "deleted_id"):
+            continue
+        pairs = r.get("composite_pairs")
+        if isinstance(pairs, list) and len(pairs) >= 2 and all(isinstance(p, (list, tuple)) and len(p) == 2 for p in pairs):
+            # One composite key is one join: all its columns together (a part of it alone matches the wrong rows).
+            key = (frm, to, tuple((str(p[0]), str(p[1])) for p in pairs))
+            if key not in shown_composite:
+                shown_composite.add(key)
+                grouped.setdefault(frm, []).append(f"{'+'.join(str(p[0]) for p in pairs)}->{to}.{'+'.join(str(p[1]) for p in pairs)}")
             continue
         grouped.setdefault(frm, []).append(f"{fcol}->{to}.{tcol}")
 

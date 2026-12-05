@@ -182,6 +182,7 @@ class HintsCollector:
         policy_mappings: list[dict[str, str]] | None = None,
         policy_joins: list[dict[str, str]] | None = None,
         policy_value_encodings: list[dict[str, str]] | None = None,
+        policy_composite_joins: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         keys = sorted(set(self.aliases) | set(self.params) | set(self.case_labels))
         rows: list[dict[str, Any]] = []
@@ -206,7 +207,7 @@ class HintsCollector:
             "stats": {"routines": self.routines, "routines_failed": self.failed, "columns": len(rows)},
             "columns": rows,
         }
-        if policy_mappings or policy_joins or policy_value_encodings:
+        if policy_mappings or policy_joins or policy_value_encodings or policy_composite_joins:
             # The existing column-hints contract remains unchanged unless a local
             # policy script supplied validated static mappings or confirmed joins.
             doc["version"] = 2
@@ -219,6 +220,9 @@ class HintsCollector:
         if policy_value_encodings:
             doc["policy_value_encodings"] = policy_value_encodings
             doc["stats"]["policy_value_encodings"] = len(policy_value_encodings)
+        if policy_composite_joins:
+            doc["policy_composite_joins"] = policy_composite_joins
+            doc["stats"]["policy_composite_joins"] = len(policy_composite_joins)
         return doc
 
 

@@ -109,15 +109,53 @@ def get_confirmed_policy_joins(db_id: str = DEFAULT_DB_ID) -> list[dict[str, Any
     return edges
 
 
+def get_confirmed_policy_composite_joins(db_id: str = DEFAULT_DB_ID) -> list[dict[str, Any]]:
+    """Return explicitly ``CONFIRMED`` composite joins from ``column_hints.json`` (empty when the policy has none).
+
+    Each item is ``{"from_table", "to_table", "pairs": ((from_col, to_col), ...), "evidence", "query_hint"}`` with lower-case bare
+    names. A composite key only means something as a whole, so it is kept as one item and never split into approved joins.
+    """
+    normalized_id = (db_id or DEFAULT_DB_ID).strip()
+    try:
+        raw = get_raw_column_hints(normalized_id).get("policy_composite_joins") or []
+    except Exception:  # noqa: BLE001
+        return []
+    if not isinstance(raw, list):
+        return []
+    groups: list[dict[str, Any]] = []
+    for row in raw:
+        if not isinstance(row, dict) or str(row.get("confidence", "")).upper() != "CONFIRMED":
+            continue
+        from_table = _bare_table_name(str(row.get("from_table") or ""))
+        to_table = _bare_table_name(str(row.get("to_table") or ""))
+        from_cols = [str(c).strip().lower() for c in (row.get("from_columns") or []) if str(c).strip()]
+        to_cols = [str(c).strip().lower() for c in (row.get("to_columns") or []) if str(c).strip()]
+        if not (from_table and to_table) or from_table == to_table or len(from_cols) < 2 or len(from_cols) != len(to_cols):
+            continue
+        groups.append({
+            "from_table": from_table,
+            "to_table": to_table,
+            "pairs": tuple(zip(from_cols, to_cols, strict=True)),
+            "evidence": str(row.get("evidence") or ""),
+            "query_hint": str(row.get("query_hint") or ""),
+        })
+    return groups
+
+
 def merge_approved_relationships(base: Iterable[dict[str, Any]] | None, db_id: str = DEFAULT_DB_ID) -> list[dict[str, Any]]:
-    """Merge ``base`` approved edges with explicitly ``CONFIRMED`` policy joins (in-memory only)."""
+    """Merge ``base`` approved edges with explicitly ``CONFIRMED`` policy joins (in-memory only).
+
+    A ``CONFIRMED`` composite policy join adds one edge per column pair, each carrying ``composite_pairs`` (every pair of the
+    key) so a reader can tell that the pairs belong together. An edge that is already approved is kept, with the same marker.
+    """
     normalized_id = (db_id or DEFAULT_DB_ID).strip()
     merged = list(base or ())
     policy_edges = get_confirmed_policy_joins(normalized_id)
-    if not policy_edges:
+    composite = get_confirmed_policy_composite_joins(normalized_id)
+    if not policy_edges and not composite:
         return merged
-    seen: set[tuple[tuple[str, str], tuple[str, str]]] = set()
-    for rel in merged:
+    seen: dict[tuple[tuple[str, str], tuple[str, str]], int] = {}
+    for index, rel in enumerate(merged):
         if not isinstance(rel, dict):
             continue
         ft = _bare_table_name(rel.get("from_table") or "")
@@ -126,14 +164,36 @@ def merge_approved_relationships(base: Iterable[dict[str, Any]] | None, db_id: s
         tc = str(rel.get("to_column") or "").strip().lower()
         if ft and fc and tt and tc:
             left, right = (ft, fc), (tt, tc)
-            seen.add((left, right) if left <= right else (right, left))
+            seen.setdefault((left, right) if left <= right else (right, left), index)
     for edge in policy_edges:
         left = (edge["from_table"], edge["from_column"])
         right = (edge["to_table"], edge["to_column"])
         pair_key = (left, right) if left <= right else (right, left)
         if pair_key not in seen:
-            seen.add(pair_key)
+            seen[pair_key] = len(merged)
             merged.append(edge)
+    for group in composite:
+        pairs = [[fc, tc] for fc, tc in group["pairs"]]
+        for fc, tc in group["pairs"]:
+            left, right = (group["from_table"], fc), (group["to_table"], tc)
+            pair_key = (left, right) if left <= right else (right, left)
+            position = seen.get(pair_key)
+            if position is None:
+                seen[pair_key] = len(merged)
+                merged.append({
+                    "from_table": group["from_table"],
+                    "from_column": fc,
+                    "to_table": group["to_table"],
+                    "to_column": tc,
+                    "confidence": "CONFIRMED",
+                    "source": "policy_confirmed_join_paths",
+                    "policy_source": "policy_confirmed_composite_join_paths",
+                    "evidence": group["evidence"],
+                    "query_hint": group["query_hint"],
+                    "composite_pairs": pairs,
+                })
+            elif isinstance(merged[position], dict) and "composite_pairs" not in merged[position]:
+                merged[position] = {**merged[position], "composite_pairs": pairs}  # a copy: the cached base rows stay untouched
     return merged
 
 
