@@ -16,7 +16,9 @@ Safety rules, each tested:
 * ``erp_main`` is never read (its curated files are pinned).
 * A missing, unreadable, empty or differently shaped file gives ``None`` - the caller then behaves exactly as before.
 * A route is added whole or not at all, and the number of added tables is capped, so the prompt cannot grow without limit.
-* Routes that only join two tables through a shared parent ("siblings": rows multiply) and weak routes are left out.
+* Routes that only join two tables through a shared parent ("siblings": rows multiply) and weak routes are left out. A route
+  Phase 8 stored in its strict ``deep`` tier (4 to 5 joins, at most one change of direction) is judged against that tier's own
+  floor, which is what it was generated to pass; every other route keeps the stricter runtime floor.
 * Pure reading: no database access, no writes, no clock.
 
 Origin: new (no previous file)
@@ -43,6 +45,8 @@ PATHS_REL = "schema/join_paths.json"
 MAX_BRIDGES = 4  # most tables one question may gain from routes
 MAX_SEEDS = 6  # retrieval seeds considered for pairing (anchors first, then vector hits)
 MIN_ROUTE_SCORE = 0.45  # Phase 8 floors are 0.30 (near) and 0.40 (deep); a bridge must be convincing
+DEEP_MIN_ROUTE_SCORE = 0.40  # the deep tier's own floor (``Params.deep_min_score``): a stored deep route is already strict, so 0.45 would reject it for good
+DEEP_HOPS = (4, 5)  # joins of a deep-tier route (``Params.max_depth + 1`` to ``Params.deep_depth``)
 EXCLUDED_SHAPES = frozenset({"siblings"})  # two tables that only share a parent: joining them multiplies rows
 
 
@@ -52,6 +56,7 @@ class IndexedRoute:
     score: float
     shape: str
     steps: tuple[tuple[str, str], ...]  # one (``table.column``, ``table.column``) pair per join, in route order
+    tier: str = "near"  # "deep" only for a pair Phase 8 stored with ``"tier": "deep"`` that really is a 4 to 5 join route
 
 
 @dataclass(frozen=True)
@@ -59,6 +64,7 @@ class PlannedRoute:
     tables: tuple[str, ...]
     score: float
     hint_lines: tuple[str, ...]  # ``- a.col -> b.col``, the same shape the compactor's "Join Hints:" block uses
+    tier: str = "near"
 
 
 @dataclass(frozen=True)
@@ -68,6 +74,7 @@ class RoutePlan:
     pairs_checked: int  # seed pairs that were looked up
     pairs_routed: int  # of those, pairs that have an indirect route in the file
     skipped: tuple[tuple[str, int], ...] = ()  # why routes that exist were not used: (reason, count), for telemetry only
+    deep_considered: int = 0  # seed pairs whose best route is a deep-tier route (before any score or shape check)
 
     def hint_lines(self, present: Iterable[str]) -> list[str]:
         """Join conditions of every planned route whose tables are ALL in ``present`` (a route cut by the budget is not shown)."""
@@ -79,6 +86,25 @@ class RoutePlan:
                     if line not in out:
                         out.append(line)
         return out
+
+    def outcome(self, present: Iterable[str]) -> dict[str, int]:
+        """What happened to each planned route once the token budget has chosen the tables that are in the prompt.
+
+        ``applied``: every table of the route survived, so its join hints are shown. ``deep_applied``: of those, deep routes.
+        ``skipped_budget``: a bridge table of the route did not fit. ``skipped_missing_endpoint``: the bridges survived but an
+        end table of the route did not, so no hint is shown. Telemetry only; the hints themselves follow ``hint_lines``.
+        """
+        have = {t.lower() for t in present}
+        counts = {"applied": 0, "deep_applied": 0, "skipped_budget": 0, "skipped_missing_endpoint": 0}
+        for route in self.routes:
+            if all(t in have for t in route.tables):
+                counts["applied"] += 1
+                counts["deep_applied"] += route.tier == "deep"
+            elif any(t not in have for t in route.tables[1:-1]):
+                counts["skipped_budget"] += 1
+            else:
+                counts["skipped_missing_endpoint"] += 1
+        return counts
 
 
 class RouteIndex:
@@ -103,6 +129,7 @@ class RouteIndex:
             score=reverse.score,
             shape=reverse.shape,
             steps=tuple((right, left) for left, right in reversed(reverse.steps)),
+            tier=reverse.tier,
         )
 
 
@@ -146,7 +173,11 @@ def _parse_pair(entry: Any) -> tuple[tuple[str, str], IndexedRoute] | None:
     except (TypeError, ValueError):
         return None
     names = tuple(_intern(t) for t in tables)
-    return (names[0], names[-1]), IndexedRoute(names, score, str(best.get("shape") or "unknown").lower(), tuple(steps))
+    shape = str(best.get("shape") or "unknown").lower()
+    # Only a route Phase 8 stored as deep is judged by the deep floor, and only if it really has the deep tier's shape: 4 to 5
+    # joins and at most one change of direction ("mixed" has more). Anything else, a hand-written entry included, stays strict.
+    deep = str(entry.get("tier") or "").strip().lower() == "deep" and DEEP_HOPS[0] <= len(names) - 1 <= DEEP_HOPS[1] and shape != "mixed"
+    return (names[0], names[-1]), IndexedRoute(names, score, shape, tuple(steps), "deep" if deep else "near")
 
 
 def load_route_index(db_id: str) -> RouteIndex | None:
@@ -196,6 +227,7 @@ def plan_route_bridges(
     min_score: float = MIN_ROUTE_SCORE,
     max_seeds: int = MAX_SEEDS,
     index: RouteIndex | None = None,
+    deep_min_score: float = DEEP_MIN_ROUTE_SCORE,
 ) -> RoutePlan | None:
     """Bridge tables that connect pairs of already-selected tables.
 
@@ -217,7 +249,7 @@ def plan_route_bridges(
     exist = {t.lower() for t in available} if available is not None else None
 
     candidates: list[tuple[float, int, str, str, IndexedRoute]] = []
-    checked = routed = 0
+    checked = routed = deep_considered = 0
     skipped: dict[str, int] = {"low_score": 0, "siblings": 0, "missing_table": 0, "already_present": 0, "over_cap": 0}
     for i, a in enumerate(ordered):
         for b in ordered[i + 1 :]:
@@ -226,7 +258,8 @@ def plan_route_bridges(
             if route is None:
                 continue
             routed += 1
-            if route.score < min_score:
+            deep_considered += route.tier == "deep"
+            if route.score < (min(min_score, deep_min_score) if route.tier == "deep" else min_score):
                 skipped["low_score"] += 1
                 continue
             if route.shape in EXCLUDED_SHAPES:
@@ -250,8 +283,8 @@ def plan_route_bridges(
             skipped["over_cap"] += 1
             continue  # a route is added whole or not at all
         chosen.extend(new)
-        planned.append(PlannedRoute(route.tables, route.score, tuple(f"- {left} -> {right}" for left, right in route.steps)))
-    return RoutePlan(tuple(chosen), tuple(planned), checked, routed, tuple((k, v) for k, v in skipped.items() if v))
+        planned.append(PlannedRoute(route.tables, route.score, tuple(f"- {left} -> {right}" for left, right in route.steps), route.tier))
+    return RoutePlan(tuple(chosen), tuple(planned), checked, routed, tuple((k, v) for k, v in skipped.items() if v), deep_considered)
 
 
 def merge_join_hints(existing: str, extra_lines: Sequence[str]) -> str:
@@ -268,6 +301,8 @@ def merge_join_hints(existing: str, extra_lines: Sequence[str]) -> str:
 
 
 __all__ = [
+    "DEEP_HOPS",
+    "DEEP_MIN_ROUTE_SCORE",
     "MAX_BRIDGES",
     "MIN_ROUTE_SCORE",
     "IndexedRoute",

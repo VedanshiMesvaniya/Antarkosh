@@ -7,7 +7,8 @@ Safety rules, each enforced here and tested:
 * Only a missing file, or one this phase generated (``"generated_by": "auto_join_paths"``), is replaced. Anything else
   in that place is treated as curated and left untouched.
 * The write is atomic, and skipped when nothing that feeds the file has changed since the last write.
-* Prompts do not read this file yet (Phase 12 does, in shadow mode first), so no prompt cache needs clearing.
+* Prompts read this file only when the database's ``auto_prompt_shadow`` / ``auto_prompt_inject`` flag is on (Phase 12); the
+  route index caches it by file size and modification time, so a rewritten file is picked up without clearing anything.
 
 Origin: new (no previous file)
 """
@@ -42,11 +43,17 @@ def input_key(
     inferred_key: str | None,
     profiles_key: str | None,
     size_limit: int = MAX_FILE_BYTES,
+    policy_key: str | None = None,
 ) -> str:
-    """Changes only when something that would change the file changes. Timestamps are not part of it."""
-    raw = json.dumps(
-        [graph.inputs_hash, RULESET_VERSION, dataclasses.asdict(params), relationships_hash, inferred_key, profiles_key, size_limit], sort_keys=True
-    )
+    """Changes only when something that would change the file changes. Timestamps are not part of it.
+
+    ``policy_key`` (a fingerprint of the policy joins) is part of the key only when there are policy joins, so a database
+    without a policy script keeps the key it always had.
+    """
+    parts: list[Any] = [graph.inputs_hash, RULESET_VERSION, dataclasses.asdict(params), relationships_hash, inferred_key, profiles_key, size_limit]
+    if policy_key is not None:
+        parts.append(policy_key)
+    raw = json.dumps(parts, sort_keys=True)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
@@ -80,9 +87,9 @@ def paths_document(
         "generated_by": GENERATED_BY,
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "note": "Indirect join routes between tables that do not join directly: tier 'near' is 2 to 3 joins, tier 'deep' is 4 to 5 joins and appears only for pairs with no shorter route. Built only from "
-                "trusted edges (declared keys, relationships.json, high-confidence inferred edges, joins seen in 2+ procedures). "
+                "trusted edges (declared keys, relationships.json, high-confidence inferred edges, joins seen in 2+ procedures, CONFIRMED single-column policy joins). "
                 "A route's score falls with each join, with every hub it passes through, and with a many-to-many or shared-parent "
-                "shape; deep routes also need a higher score and at most one change of direction. Copies of another table (Phase 7) are left out. Advisory only: prompts do not read this file yet.",
+                "shape; deep routes also need a higher score and at most one change of direction. Copies of another table (Phase 7) are left out. Prompts read this file only for databases with auto_prompt_shadow (log only) or auto_prompt_inject (applied) on.",
         "input_key": key,
         "inputs_hash": graph.inputs_hash,
         "ruleset_version": RULESET_VERSION,

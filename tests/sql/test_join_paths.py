@@ -5,7 +5,10 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import hashlib
 import json
+import shutil
 import time
 from pathlib import Path
 
@@ -13,8 +16,15 @@ import pytest
 import yaml
 
 from src.sql.paths import links as lk
-from src.sql.paths.links import build_links, collect_joins, content_hash, select_nodes
+from src.sql.paths.links import (
+    build_links,
+    collect_joins,
+    content_hash,
+    policy_joins_hash,
+    select_nodes,
+)
 from src.sql.paths.search import (
+    RULESET_VERSION,
     Params,
     Route,
     check_routes,
@@ -46,11 +56,11 @@ def t(name, *cols, **kw):
     return table(name, {"id": INT, **{c: INT for c in cols}}, pk=("id",), **kw)
 
 
-def run(*tables, fks=(), proc=(), relationships=None, inferred=None, profiles=None, params=None, **kw):
+def run(*tables, fks=(), proc=(), relationships=None, inferred=None, profiles=None, params=None, policy=None, **kw):
     """Build the trusted graph from synthetic tables and search it. Returns (pairs, adj, inputs, graph)."""
     graph = build(*tables, fks=fks, proc=proc, **kw)
     inputs = select_nodes(graph, profiles)
-    adj = build_links(collect_joins(graph, inputs, relationships_doc=relationships, inferred_doc=inferred))
+    adj = build_links(collect_joins(graph, inputs, relationships_doc=relationships, inferred_doc=inferred, policy_joins=policy))
     pairs, _ = find_paths(adj, inputs.blocked_as_bridge, params or Params())
     return pairs, adj, inputs, graph
 
@@ -664,3 +674,143 @@ def test_the_flag_is_on_for_new_databases_off_for_the_pinned_one_and_the_templat
     assert cfg["db_defaults"]["auto_join_paths"] is True and cfg["db_features"]["_example_db"]["auto_join_paths"] is False
     assert ff.is_db_feature_enabled("auto_join_paths", "a_new_database") is True and ff.is_db_feature_enabled("auto_join_paths", "erp_main") is False
     assert not (ROOT / "databases" / "_template" / PATHS_REL).exists()
+
+
+# ================================================================= confirmed policy joins join the route graph
+
+
+def _pj(a, a_col, b, b_col, confidence="CONFIRMED"):
+    return {"from_table": a, "from_column": a_col, "to_table": b, "to_column": b_col, "confidence": confidence, "evidence": "owner", "query_hint": "h", "source": "Policy_SP.sql"}
+
+
+CHAIN = (t("a", "m_id"), t("m", "b_id"), t("b"))  # no declared keys: only a policy can connect them
+CHAIN_POLICY = [_pj("a", "m_id", "m", "id"), _pj("m", "b_id", "b", "id")]
+
+
+def test_confirmed_policy_only_single_column_edges_form_an_indirect_route():
+    without, *_ = run(*CHAIN)
+    assert not without
+    pairs, adj, inputs, _ = run(*CHAIN, policy=CHAIN_POLICY)
+    assert [r.tables for r in pairs[("a", "b")]] == [("a", "m", "b")]
+    assert inputs.policy_used == 2 and inputs.policy_rejected == 0
+    link = adj["a"]["m"]
+    assert link.join.kinds == ("policy_confirmed",) and link.confidence == lk.POLICY_CONFIDENCE == 0.9
+    assert link.join.child is None and link.step("a") is None  # direction is not invented from policy text
+
+
+def test_inferred_unresolved_invalid_or_composite_policy_rows_never_create_a_route():
+    good = _pj("a", "m_id", "m", "id")
+    bad = [
+        _pj("m", "b_id", "b", "id", "INFERRED"), _pj("m", "b_id", "b", "id", "UNRESOLVED"), _pj("m", "b_id", "b", "id", None),
+        _pj("m", "b_id", "ghost", "id"), _pj("m", "no_such_column", "b", "id"), _pj("m", "b_id", "b", "no_such_column"), _pj("m", "b_id", "m", "id"),
+        {"from_table": "m", "from_columns": ["b_id", "id"], "to_table": "b", "to_columns": ["id", "id"], "confidence": "CONFIRMED"},  # composite
+        {"from_table": "m", "confidence": "CONFIRMED"}, "junk", None,
+    ]
+    pairs, adj, inputs, _ = run(*CHAIN, policy=[good, *bad])
+    assert ("a", "b") not in pairs and inputs.policy_used == 1 and inputs.policy_rejected == len(bad)
+    assert "b" not in adj.get("m", {})
+
+
+def test_a_policy_row_for_a_table_that_is_not_a_node_is_rejected_and_not_counted_as_a_dropped_edge():
+    graph = build(*CHAIN, t("shadow", "m_id", kind="view"))
+    inputs = select_nodes(graph, None)
+    collect_joins(graph, inputs, relationships_doc=None, inferred_doc=None, policy_joins=[_pj("shadow", "m_id", "m", "id")])
+    assert inputs.policy_used == 0 and inputs.policy_rejected == 1 and not inputs.counts["not_a_node"]
+
+
+def test_a_policy_edge_that_repeats_a_declared_key_is_one_edge_with_both_markers_and_the_declared_direction():
+    pj = _pj("customer", "id", "orders", "customer_id")  # written the other way round on purpose
+    graph = build(*SHOP, fks=SHOP_FKS)
+    inputs = select_nodes(graph, None)
+    joins = collect_joins(graph, inputs, relationships_doc=None, inferred_doc=None, policy_joins=[pj])
+    both = [j for j in joins if {j.a, j.b} == {"customer", "orders"}]
+    assert len(both) == 1 and both[0].kinds == ("declared", "policy_confirmed") and both[0].confidence == 1.0 and both[0].child == "orders"
+    assert inputs.policy_used == 1 and inputs.policy_rejected == 0
+
+
+def test_a_policy_row_that_contradicts_a_declared_key_is_left_out_and_counted_and_the_key_stays():
+    wrong_column = _pj("orders", "customer_id", "customer", "region_id")  # the key says customer_id points at customer.id
+    wrong_parent = _pj("order_item", "order_id", "product_tag", "tag_id")  # the keys say two different parents
+    shared_parent = _pj("order_item", "product_id", "product_tag", "product_id")  # both point at product.id: consistent
+    graph = build(*SHOP, fks=SHOP_FKS)
+    inputs = select_nodes(graph, None)
+    joins = collect_joins(graph, inputs, relationships_doc=None, inferred_doc=None, policy_joins=[wrong_column, wrong_parent, shared_parent])
+    pairs = {(j.a_column, j.b_column, j.kinds) for j in joins}
+    assert ("customer_id", "id", ("declared",)) in pairs or ("id", "customer_id", ("declared",)) in pairs  # untouched
+    assert not any("region_id" in (j.a_column, j.b_column) and {j.a, j.b} == {"orders", "customer"} for j in joins)
+    assert not any({j.a, j.b} == {"order_item", "product_tag"} and "tag_id" in (j.a_column, j.b_column) for j in joins)
+    assert any({j.a, j.b} == {"order_item", "product_tag"} and j.kinds == ("policy_confirmed",) for j in joins)
+    assert inputs.policy_used == 1 and inputs.policy_rejected == 2
+
+
+def test_without_policy_joins_the_graph_and_the_input_key_are_exactly_what_they_were():
+    graph = build(*SHOP, fks=SHOP_FKS)
+    base = collect_joins(graph, select_nodes(graph, None), relationships_doc=None, inferred_doc=None)
+    for nothing in (None, [], "junk", {}):
+        inputs = select_nodes(graph, None)
+        assert collect_joins(graph, inputs, relationships_doc=None, inferred_doc=None, policy_joins=nothing) == base
+        assert inputs.policy_used == 0 and inputs.policy_rejected == 0
+    p = Params()
+    legacy = hashlib.sha256(json.dumps([graph.inputs_hash, RULESET_VERSION, dataclasses.asdict(p), "r", None, None, MAX_FILE_BYTES], sort_keys=True).encode()).hexdigest()[:16]
+    assert input_key(graph, p, relationships_hash="r", inferred_key=None, profiles_key=None) == legacy
+    assert input_key(graph, p, relationships_hash="r", inferred_key=None, profiles_key=None, policy_key=policy_joins_hash(CHAIN_POLICY)) != legacy
+    assert policy_joins_hash(None) is None and policy_joins_hash([]) is None
+    assert policy_joins_hash(CHAIN_POLICY) == policy_joins_hash(list(reversed(CHAIN_POLICY))) != policy_joins_hash(CHAIN_POLICY[:1])
+
+
+def _put_hints(dbs: Path, db: str, joins: list | None) -> Path:
+    path = dbs / db / "schema" / "column_hints.json"
+    if joins is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.write_text(json.dumps({"generated_by": "auto_sp_mining", "version": 2, "policy_joins": joins}), encoding="utf-8")
+    return path
+
+
+@pytest.mark.asyncio
+async def test_changing_only_column_hints_changes_the_route_key_and_rewrites_the_file(paths_db: Path):
+    put(paths_db, *CHAIN)
+    first = await pp.run_paths_phase(db_id="pg_live", databases_dir=paths_db)
+    key0 = read(paths_db)["input_key"]
+    assert first["file"]["written"] and first["policy_joins_used"] == 0 and first["policy_joins_rejected"] == 0
+    assert read(paths_db)["pairs"] == [] and read(paths_db)["inputs"]["policy_joins_used"] == 0  # no policy: zero, not missing
+
+    _put_hints(paths_db, "pg_live", CHAIN_POLICY)  # nothing else changed: same catalog, same procedures
+    second = await pp.run_paths_phase(db_id="pg_live", databases_dir=paths_db)
+    doc = read(paths_db)
+    assert second["file"]["written"] is True and doc["input_key"] != key0 and second["policy_joins_used"] == 2
+    assert [p["routes"][0]["tables"] for p in doc["pairs"]] == [["a", "m", "b"]] and doc["pairs"][0]["routes"][0]["joins"][0]["evidence"] == ["policy_confirmed"]
+    assert doc["inputs"]["policy_joins_used"] == 2 and "policy joins" in doc["note"]
+    assert "do not read this file" not in doc["note"] and "auto_prompt_inject" in doc["note"]  # the note no longer says prompts ignore the routes
+    assert (await pp.run_paths_phase(db_id="pg_live", databases_dir=paths_db))["file"]["unchanged"] is True
+
+    _put_hints(paths_db, "pg_live", [CHAIN_POLICY[0], {**CHAIN_POLICY[1], "confidence": "INFERRED"}])  # the policy was edited
+    third = await pp.run_paths_phase(db_id="pg_live", databases_dir=paths_db)
+    assert third["file"]["written"] is True and third["policy_joins_used"] == 1 and third["policy_joins_rejected"] == 1 and read(paths_db)["pairs"] == []
+
+    _put_hints(paths_db, "pg_live", None)  # the policy file is gone: back to exactly the key it had
+    await pp.run_paths_phase(db_id="pg_live", databases_dir=paths_db)
+    assert read(paths_db)["input_key"] == key0
+
+
+@pytest.mark.asyncio
+async def test_two_databases_with_different_policies_keep_their_own_routes(paths_db: Path):
+    shutil.copytree(paths_db / "_template", paths_db / "pg_live_two")
+    for db in ("pg_live", "pg_live_two"):
+        schema_doc, inventory, _ = documents(*CHAIN)
+        folder = paths_db / db / "schema"
+        (folder / "schema.json").write_text(json.dumps(schema_doc), encoding="utf-8")
+        (folder / "table_inventory.json").write_text(json.dumps(inventory), encoding="utf-8")
+    _put_hints(paths_db, "pg_live", CHAIN_POLICY)
+    _put_hints(paths_db, "pg_live_two", [CHAIN_POLICY[0]])
+    one = await pp.run_paths_phase(db_id="pg_live", databases_dir=paths_db)
+    two = await pp.run_paths_phase(db_id="pg_live_two", databases_dir=paths_db)
+    doc_one, doc_two = (json.loads((paths_db / db / PATHS_REL).read_text(encoding="utf-8")) for db in ("pg_live", "pg_live_two"))
+    assert [p["a"] + p["b"] for p in doc_one["pairs"]] == ["ab"] and doc_two["pairs"] == []
+    assert one["policy_joins_used"] == 2 and two["policy_joins_used"] == 1 and doc_one["input_key"] != doc_two["input_key"]
+
+
+def test_the_resync_graph_still_treats_column_hints_as_an_input_of_the_route_file():
+    from src.sql.sync.resync import UPSTREAM
+
+    assert "schema/column_hints.json" in UPSTREAM["join_paths"]  # a changed policy script reruns the route phase

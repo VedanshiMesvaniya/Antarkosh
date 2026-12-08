@@ -18,6 +18,7 @@ import src.sql.prompt_builder as pb
 import src.sql.schema_retrieval as sr
 from src.sql import registry
 from src.sql.paths import route_index as ri
+from src.sql.paths.search import Params
 from src.sql.schema_budget import select_schema_within_budget
 
 DB = "route_db"
@@ -30,9 +31,9 @@ def _join(x: str, y: str) -> dict[str, Any]:
     return {"from": f"{x}.{y}_id", "to": f"{y}.{y}_id", "confidence": 0.9, "evidence": ["declared"], "direction": "many_to_one"}
 
 
-def _pair(tables: list[str], score: float = 0.8, shape: str = "chain") -> dict[str, Any]:
+def _pair(tables: list[str], score: float = 0.8, shape: str = "chain", tier: str = "near") -> dict[str, Any]:
     joins = [_join(x, y) for x, y in itertools.pairwise(tables)]
-    return {"a": tables[0], "b": tables[-1], "hops": len(tables) - 1, "score": score, "tier": "near",
+    return {"a": tables[0], "b": tables[-1], "hops": len(tables) - 1, "score": score, "tier": tier,
             "routes": [{"score": score, "shape": shape, "tables": tables, "joins": joins}]}
 
 
@@ -271,3 +272,200 @@ def test_route_bridge_telemetry_stages_are_kept_and_not_recorded_as_unknown() ->
     from src.utils.telemetry import ALLOWED_STAGES
 
     assert {"route_bridge_shadow", "route_bridge_applied"} <= ALLOWED_STAGES
+
+
+# ----------------------------------------------------------------------------------------------- deep routes keep their own floor
+
+
+def _avail(tables: list[str]) -> set[str]:
+    return set(tables)
+
+
+def test_the_deep_tier_floor_and_hops_are_the_ones_phase_8_generates() -> None:
+    p = Params()
+    assert ri.DEEP_MIN_ROUTE_SCORE == p.deep_min_score and ri.DEEP_HOPS == (p.max_depth + 1, p.deep_depth)
+    assert ri.DEEP_MIN_ROUTE_SCORE < ri.MIN_ROUTE_SCORE  # the contradiction this fixes: stored at 0.40, never usable at 0.45
+
+
+def test_a_stored_deep_route_between_040_and_0449_is_planned_but_a_near_route_with_the_same_score_is_not(dbs: Path) -> None:
+    chain = ["a", "b1", "b2", "b3", "z"]  # five hops would be 6 tables; four hops here, the deep tier starts at four
+    _write(dbs, [_pair(chain, score=0.4129, tier="deep")])
+    idx = ri.load_route_index(DB)
+    assert idx is not None
+    best, back = idx.best("a", "z"), idx.best("z", "a")
+    assert best is not None and back is not None and best.tier == back.tier == "deep"  # the reverse keeps the tier
+    plan = ri.plan_route_bridges(["a", "z"], DB, index=idx, available=_avail(chain))
+    assert plan is not None and plan.bridges == ("b1", "b2", "b3") and plan.deep_considered == 1 and plan.routes[0].tier == "deep" and plan.skipped == ()
+
+    near = _idx(_pair(["a", "m1", "m2", "z"], score=0.4129))  # three hops: near tier, same score
+    rejected = ri.plan_route_bridges(["a", "z"], DB, index=near, available=_avail(["a", "m1", "m2", "z"]))
+    assert rejected is not None and rejected.bridges == () and dict(rejected.skipped) == {"low_score": 1} and rejected.deep_considered == 0
+    below = ri.plan_route_bridges(["a", "z"], DB, index=_idx(_pair(chain, score=0.399, tier="deep")), available=_avail(chain))
+    assert below is not None and below.bridges == () and dict(below.skipped) == {"low_score": 1}  # the deep floor is still a floor
+    at_floor = ri.plan_route_bridges(["a", "z"], DB, index=_idx(_pair(["a", "m1", "m2", "z"], score=ri.MIN_ROUTE_SCORE)), available=_avail(["a", "m1", "m2", "z"]))
+    assert at_floor is not None and at_floor.bridges == ("m1", "m2")  # the ordinary floor is unchanged
+
+
+def test_an_entry_that_is_not_really_a_deep_route_stays_on_the_strict_floor() -> None:
+    four = ["a", "b1", "b2", "b3", "z"]
+    cases = {
+        "no tier": _pair(four, 0.42, tier=""),
+        "unknown tier": _pair(four, 0.42, tier="deeper"),
+        "deep but three hops": _pair(["a", "b1", "b2", "z"], 0.42, tier="deep"),
+        "deep but six hops": _pair(["a", "b1", "b2", "b3", "b4", "b5", "z"], 0.42, tier="deep"),
+        "deep but mixed shape": _pair(four, 0.42, shape="mixed", tier="deep"),
+    }
+    for name, pair in cases.items():
+        route = pair["routes"][0]["tables"]
+        plan = ri.plan_route_bridges([route[0], route[-1]], DB, index=_idx(pair), available=_avail(route))
+        assert plan is not None and plan.bridges == () and dict(plan.skipped).get("low_score") == 1, name
+    shouted = ri.plan_route_bridges(["a", "z"], DB, index=_idx(_pair(four, 0.42, tier=" DEEP ")), available=_avail(four))
+    assert shouted is not None and shouted.bridges == ("b1", "b2", "b3")
+
+
+def test_sibling_routes_stay_excluded_even_when_stored_as_deep() -> None:
+    four = ["a", "b1", "b2", "b3", "z"]
+    sib = ri.plan_route_bridges(["a", "z"], DB, index=_idx(_pair(four, 0.9, shape="siblings", tier="deep")), available=_avail(four))
+    assert sib is not None and sib.bridges == () and dict(sib.skipped) == {"siblings": 1}
+
+
+def test_a_stricter_caller_floor_and_a_deep_floor_can_still_be_set() -> None:
+    four = ["a", "b1", "b2", "b3", "z"]
+    idx = _idx(_pair(four, 0.42, tier="deep"))
+    assert ri.plan_route_bridges(["a", "z"], DB, index=idx, available=_avail(four), deep_min_score=0.5).bridges == ()  # type: ignore[union-attr]
+    assert ri.plan_route_bridges(["a", "z"], DB, index=idx, available=_avail(four), min_score=0.3, deep_min_score=0.5).bridges == ("b1", "b2", "b3")  # type: ignore[union-attr]
+
+
+def test_the_outcome_of_a_plan_says_why_a_route_was_not_shown() -> None:
+    deep = ["a", "b1", "b2", "b3", "z"]
+    plan = ri.plan_route_bridges(["a", "z"], DB, index=_idx(_pair(deep, 0.5, tier="deep")), available=_avail(deep))
+    assert plan is not None
+    assert plan.outcome(deep) == {"applied": 1, "deep_applied": 1, "skipped_budget": 0, "skipped_missing_endpoint": 0}
+    assert plan.outcome(["a", "b1", "b2", "z"]) == {"applied": 0, "deep_applied": 0, "skipped_budget": 1, "skipped_missing_endpoint": 0}
+    assert plan.outcome(["b1", "b2", "b3", "z"]) == {"applied": 0, "deep_applied": 0, "skipped_budget": 0, "skipped_missing_endpoint": 1}
+    assert plan.outcome([]) == {"applied": 0, "deep_applied": 0, "skipped_budget": 1, "skipped_missing_endpoint": 0}
+
+
+def test_two_databases_keep_their_own_route_indexes_and_plans(dbs: Path) -> None:
+    _write(dbs, [_pair(["a", "m", "z"])], db="route_db")
+    _write(dbs, [_pair(["a", "n", "z"])], db="route_db_two")
+    one, two = ri.load_route_index("route_db"), ri.load_route_index("route_db_two")
+    assert one is not None and two is not None and one is not two
+    assert one.best("a", "z").tables == ("a", "m", "z") and two.best("a", "z").tables == ("a", "n", "z")  # type: ignore[union-attr]
+    avail = {"a", "m", "n", "z"}
+    assert ri.plan_route_bridges(["a", "z"], "route_db", available=avail).bridges == ("m",)  # type: ignore[union-attr]
+    assert ri.plan_route_bridges(["a", "z"], "route_db_two", available=avail).bridges == ("n",)  # type: ignore[union-attr]
+    ri.clear_route_index_cache("route_db")
+    assert ri.load_route_index("route_db_two") is two and ri.load_route_index("route_db") is not one  # clearing one leaves the other
+
+
+# ----------------------------------------------------------------------------------------------- the budget keeps a route whole
+
+
+def _cands(n: int) -> list[dict[str, str]]:
+    return [{"table_name": f"t{i}", "ddl": "x" * 400} for i in range(n)]  # about 100 tokens each
+
+
+def _names(result: tuple[list[Any], list[Any]]) -> tuple[list[str], list[str]]:
+    return [c["table_name"] for c in result[0]], [c["table_name"] for c in result[1]]
+
+
+def test_atomic_groups_are_taken_whole_or_not_at_all_and_the_order_is_kept() -> None:
+    cands = _cands(6)  # t0 t1 seeds, t2 t3 t4 one route's bridges, t5 another table
+    group = [["t2", "t3", "t4"]]
+    assert _names(select_schema_within_budget(cands, token_budget=350))[0] == ["t0", "t1", "t2"]  # without groups: a bridge chain cut in two
+    kept, dropped = _names(select_schema_within_budget(cands, token_budget=350, atomic_groups=group))
+    assert kept == ["t0", "t1", "t5"] and dropped == ["t2", "t3", "t4"]  # none of the bridges, and the later table still gets its turn
+    assert _names(select_schema_within_budget(cands, token_budget=600, atomic_groups=group)) == (["t0", "t1", "t2", "t3", "t4", "t5"], [])
+    assert _names(select_schema_within_budget(cands, token_budget=350, atomic_groups=None)) == _names(select_schema_within_budget(cands, token_budget=350))
+    assert _names(select_schema_within_budget(cands, token_budget=350, atomic_groups=[])) == _names(select_schema_within_budget(cands, token_budget=350))
+
+
+def test_atomic_groups_ignore_unknown_ids_single_members_and_letter_case() -> None:
+    cands = _cands(5)
+    plain = _names(select_schema_within_budget(cands, token_budget=250))
+    assert _names(select_schema_within_budget(cands, token_budget=250, atomic_groups=[["t3"], ["nope", "t4"], []])) == plain
+    assert _names(select_schema_within_budget(cands, token_budget=250, atomic_groups=[["T2", "T3"]]))[0] == ["t0", "t1"]
+    assert _names(select_schema_within_budget(cands, token_budget=1000, atomic_groups=[["T2", "T3"]]))[1] == []
+
+
+def test_a_member_shared_by_two_groups_and_a_dropped_member_sink_the_right_groups() -> None:
+    cands = _cands(6)
+    shared = [["t2", "t3"], ["t3", "t4"]]  # t3 belongs to both routes
+    kept, dropped = _names(select_schema_within_budget(cands, token_budget=400, atomic_groups=shared))
+    assert kept == ["t0", "t1", "t2", "t3"] and dropped == ["t4", "t5"]  # the first route fits whole; the second cannot, so its other bridge is out
+    kept, dropped = _names(select_schema_within_budget(cands, token_budget=250, atomic_groups=shared))
+    assert kept == ["t0", "t1"] and {"t2", "t3", "t4"} <= set(dropped)  # a dropped member sinks every group it is in
+
+
+def test_a_group_that_leads_never_leaves_an_empty_schema() -> None:
+    cands = _cands(3)
+    kept, _ = _names(select_schema_within_budget(cands, token_budget=50, atomic_groups=[["t0", "t1", "t2"]]))
+    assert kept == ["t0"]  # same promise as the plain selector: the first candidate is always there
+
+
+# ----------------------------------------------------------------------------------------------- long routes through retrieval
+
+
+def _telemetry(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(sr, "log_telemetry", lambda **kw: calls.append(kw))
+    return calls
+
+
+def test_a_five_hop_deep_route_with_four_bridges_is_injected_with_every_join_hint(dbs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    chain, tables, full = _world(monkeypatch, chain_len=5, cols=60, hubs=3, flags={"auto_prompt_inject": True})
+    calls = _telemetry(monkeypatch)
+    path = _write(dbs, [_pair(chain, score=0.4129, tier="deep")])
+    assert len(chain) == 6
+    out = _retrieve(tables, full)
+    assert set(chain) <= _present(out) and out.count("Join Hints:") == 1
+    for x, y in itertools.pairwise(chain):
+        assert f"- {x}.{y}_id -> {y}.{y}_id" in out
+    planned = next(c for c in calls if c["stage"] == "route_bridge_applied")["extra"]
+    assert planned["deep_routes_considered"] == 1 and planned["route_skipped_low_score"] == 0 and planned["route_skipped_sibling"] == 0
+    done = next(c for c in calls if c["stage"] == "route_budget_outcome")["extra"]
+    assert done["routes_applied"] == 1 and done["deep_routes_applied"] == 1 and done["route_skipped_budget"] == 0 and done["route_skipped_missing_endpoint"] == 0
+
+    _write(dbs, [_pair(chain, score=0.4129, tier="near")])  # the same route, same score, stored as a near route: still rejected
+    path.touch()
+    ri.clear_route_index_cache()
+    calls.clear()
+    assert not set(chain) <= _present(_retrieve(tables, full))
+    assert next(c for c in calls if c["stage"] == "route_bridge_applied")["extra"]["route_skipped_low_score"] == 1
+
+
+def test_a_route_too_big_for_the_budget_contributes_no_partial_bridge_chain_and_no_dangling_hint(dbs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    chain, tables, full = _world(monkeypatch, chain_len=5, cols=120, hubs=3, flags={"auto_prompt_inject": True})
+    calls = _telemetry(monkeypatch)
+    _write(dbs, [_pair(chain, score=0.5, tier="deep")])
+    bridges = set(chain[1:-1])
+    out = _retrieve(tables, full)
+    assert not bridges & _present(out) and "Join Hints:" not in out and "->" not in out
+    done = next(c for c in calls if c["stage"] == "route_budget_outcome")["extra"]
+    assert done["route_skipped_budget"] == 1 and done["routes_applied"] == 0 and done["deep_routes_applied"] == 0
+
+    # What the same budget did before the group rule: some of the bridges, never all, and no join conditions.
+    real = sr.select_schema_within_budget
+    monkeypatch.setattr(sr, "select_schema_within_budget", lambda *a, **kw: real(*a, **{k: v for k, v in kw.items() if k != "atomic_groups"}))
+    partial = bridges & _present(_retrieve(tables, full))
+    assert partial and partial != bridges
+
+
+def test_without_route_groups_the_budget_call_is_exactly_what_it_was(dbs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, tables, full = _world(monkeypatch, 4, 25, 3, {"auto_prompt_inject": True})  # no join_paths.json: no route, no group
+    seen: list[Any] = []
+    real = sr.select_schema_within_budget
+    monkeypatch.setattr(sr, "select_schema_within_budget", lambda *a, **kw: (seen.append(kw.get("atomic_groups")), real(*a, **kw))[1])
+    _retrieve(tables, full)
+    assert seen and all(groups is None for groups in seen)
+
+
+def test_when_every_route_fits_the_prompt_is_byte_for_byte_what_it_was_without_groups(dbs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    chain, tables, full = _world(monkeypatch, chain_len=4, cols=60, hubs=6, flags={"auto_prompt_inject": True})
+    _write(dbs, [_pair(chain)])
+    with_groups = _retrieve(tables, full)
+    assert set(chain) <= _present(with_groups)
+    real = sr.select_schema_within_budget
+    monkeypatch.setattr(sr, "select_schema_within_budget", lambda *a, **kw: real(*a, **{k: v for k, v in kw.items() if k != "atomic_groups"}))
+    assert _retrieve(tables, full) == with_groups

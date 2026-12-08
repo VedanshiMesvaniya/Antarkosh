@@ -1,7 +1,8 @@
 """The join-paths phase of a schema sync (auto-schema Phase 8).
 
 Reads the files earlier phases already wrote (``schema.json``, ``table_inventory.json``, ``sp_evidence.json``,
-``relationships.json`` and, when each is fresh, ``inferred_relationships.json`` and ``table_profiles.json``), searches
+``relationships.json``, the ``CONFIRMED`` single-column ``policy_joins`` of ``column_hints.json`` and, when each is fresh,
+``inferred_relationships.json`` and ``table_profiles.json``), searches
 for indirect join routes (2 to 3 joins, plus a stricter deep tier of 4 to 5 joins), and writes ``schema/join_paths.json``.
 
 Safety: it never connects to the database and never reads data rows. The work is CPU-bound, so it runs in a worker
@@ -28,6 +29,7 @@ from src.sql.paths.links import (
     build_links,
     collect_joins,
     content_hash,
+    policy_joins_hash,
     select_nodes,
 )
 from src.sql.paths.search import Params, check_routes, find_paths, summary_counts
@@ -41,6 +43,7 @@ from src.sql.paths.writer import (
 from src.sql.profiles.writer import PROFILES_REL
 from src.sql.relationships.model import EVIDENCE_FILE, load_graph
 from src.sql.relationships.writer import APPLIED_REL, INFERRED_REL
+from src.sql.semantics.hints import HINTS_REL
 
 logger = logging.getLogger(__name__)
 
@@ -80,10 +83,14 @@ def _build(db_id: str, databases_dir: Path | None, cancel: threading.Event, para
     relationships_doc = _read_json(base / APPLIED_REL)
     inferred_doc = _read_json(base / INFERRED_REL)
     profiles_doc = _read_json(base / PROFILES_REL)
+    hints_doc = _read_json(base / HINTS_REL)
+    policy_joins = hints_doc.get("policy_joins") if isinstance(hints_doc, dict) else None
+    if not isinstance(policy_joins, list):
+        policy_joins = None
     _read_json(base / EVIDENCE_FILE)  # sp_evidence is already folded into the graph by load_graph
 
     inputs = select_nodes(graph, profiles_doc)
-    joins = collect_joins(graph, inputs, relationships_doc=relationships_doc, inferred_doc=inferred_doc)
+    joins = collect_joins(graph, inputs, relationships_doc=relationships_doc, inferred_doc=inferred_doc, policy_joins=policy_joins)
     adj = build_links(joins)
     stop()
     pairs, search_stats = find_paths(adj, inputs.blocked_as_bridge, params, should_stop=stop)
@@ -101,6 +108,8 @@ def _build(db_id: str, databases_dir: Path | None, cancel: threading.Event, para
         "relationships_file": bool(relationships_doc and relationships_doc.get("relationships")),
         "inferred_edges_used": inputs.inferred_used,
         "table_profiles_used": inputs.profiles_used,
+        "policy_joins_used": inputs.policy_used,
+        "policy_joins_rejected": inputs.policy_rejected,
     }
     key = input_key(
         graph, params,
@@ -108,6 +117,7 @@ def _build(db_id: str, databases_dir: Path | None, cancel: threading.Event, para
         inferred_key=(inferred_doc or {}).get("input_key") if inputs.inferred_used else None,
         profiles_key=(profiles_doc or {}).get("input_key") if inputs.profiles_used else None,
         size_limit=MAX_FILE_BYTES,
+        policy_key=policy_joins_hash(policy_joins),  # a changed policy script rebuilds the routes even if nothing else changed
     )
 
     def make(kept: dict) -> dict[str, Any]:
@@ -116,7 +126,7 @@ def _build(db_id: str, databases_dir: Path | None, cancel: threading.Event, para
 
     doc = fit_to_size(make, pairs, params, MAX_FILE_BYTES)  # a very large result is trimmed (weakest pairs first), never written whole
     files = write_paths_file(db_id, doc, databases_dir=databases_dir)
-    return {"ok": True, **doc["stats"], **{k: used[k] for k in ("nodes", "inferred_edges_used", "table_profiles_used")}, "warnings": len(graph.warnings), "file": files}
+    return {"ok": True, **doc["stats"], **{k: used[k] for k in ("nodes", "inferred_edges_used", "table_profiles_used", "policy_joins_used", "policy_joins_rejected")}, "warnings": len(graph.warnings), "file": files}
 
 
 async def run_paths_phase(

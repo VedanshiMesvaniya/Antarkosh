@@ -15,6 +15,7 @@ from src.sql import procedure_files as pf
 from src.sql import prompt_builder as pb
 from src.sql.mining.catalog_index import CatalogIndex
 from src.sql.sa import mining_phase as mp
+from src.sql.sa import paths_phase as pp
 from src.sql.sa.routines import Routine
 from src.sql.semantics.hints import HintsCollector
 from src.sql.semantics.policy_mappings import (
@@ -26,6 +27,7 @@ from src.sql.semantics.policy_mappings import (
     extract_policy_value_encodings,
     is_policy_view_script,
 )
+from tests.sql.relationships_fixtures import documents, table
 
 TSQL_VIEWS = """/* header: the views are deployed by hand; GO; CREATE VIEW is only mentioned here */
 USE [DB]
@@ -347,3 +349,52 @@ async def test_sync_writes_confirmed_policy_joins_and_merges_into_approved_graph
     assert approved[0]["to_table"] == "gen_supplier_codes"
     assert approved[0]["source"] == "policy_confirmed_join_paths"
     assert approved[0]["confidence"] == "CONFIRMED"
+
+
+ROUTE_POLICY_TSQL = """
+CREATE VIEW dbo.policy_confirmed_join_paths AS
+SELECT m.from_table, m.from_column, m.to_table, m.to_column, m.confidence, m.evidence, m.query_hint
+FROM (VALUES
+    (N'depot', N'region_id', N'region', N'id', N'CONFIRMED', N'owner-confirmed', N'Join depot.region_id = region.id.'),
+    (N'region', N'zone_id', N'zone', N'id', N'CONFIRMED', N'owner-confirmed', N'Join region.zone_id = zone.id.'),
+    (N'depot', N'zone_id', N'zone', N'id', N'INFERRED', N'same name only', N'must not become a route'),
+    (N'depot', N'region_id', N'ghost', N'id', N'CONFIRMED', N'unknown table', N'must not become a route')
+) AS m (from_table, from_column, to_table, to_column, confidence, evidence, query_hint)
+GO
+CREATE VIEW dbo.policy_confirmed_composite_join_paths AS
+SELECT m.from_table, m.from_columns, m.to_table, m.to_columns, m.confidence, m.evidence, m.query_hint
+FROM (VALUES
+    (N'depot', N'region_id, zone_id', N'region', N'id, zone_id', N'CONFIRMED', N'owner-confirmed', N'both columns together')
+) AS m (from_table, from_columns, to_table, to_columns, confidence, evidence, query_hint)
+GO
+"""
+
+
+@pytest.mark.asyncio
+async def test_confirmed_policy_joins_reach_the_route_graph_without_touching_relationships_json_or_using_composite_keys(tmp_path: Path) -> None:
+    tables = (
+        table("depot", {"id": "INTEGER", "region_id": "INTEGER", "zone_id": "INTEGER"}, pk=("id",)),
+        table("region", {"id": "INTEGER", "zone_id": "INTEGER"}, pk=("id",)),
+        table("zone", {"id": "INTEGER"}, pk=("id",)),
+    )
+    schema_dir = tmp_path / "policy_route_db" / "schema"
+    schema_dir.mkdir(parents=True)
+    schema_doc, inventory, _ = documents(*tables)
+    (schema_dir / "schema.json").write_text(json.dumps(schema_doc), encoding="utf-8")
+    (schema_dir / "table_inventory.json").write_text(json.dumps(inventory), encoding="utf-8")
+    rel_file = schema_dir / "relationships.json"
+    rel_file.write_text('{"relationships": []}', encoding="utf-8")
+
+    mined = await mp.run_mining_phase(
+        db_id="policy_route_db", engine_key="mssql", routines=[_script(ROUTE_POLICY_TSQL)], databases_dir=tmp_path, collect_hints=False,
+    )
+    assert mined["column_hints"]["policy_joins"] == 2 and mined["column_hints"]["policy_composite_joins"] == 1
+
+    report = await pp.run_paths_phase(db_id="policy_route_db", databases_dir=tmp_path)
+    assert report["ok"] and report["policy_joins_used"] == 2 and report["policy_joins_rejected"] == 0
+    doc = json.loads((schema_dir / "join_paths.json").read_text(encoding="utf-8"))
+    assert [(p["a"], p["b"]) for p in doc["pairs"]] == [("depot", "zone")]
+    route = doc["pairs"][0]["routes"][0]
+    assert route["tables"] == ["depot", "region", "zone"] and [j["evidence"] for j in route["joins"]] == [["policy_confirmed"], ["policy_confirmed"]]
+    assert doc["pairs"][0]["hops"] == 2  # the composite key and the INFERRED row did not create a shorter route
+    assert json.loads(rel_file.read_text(encoding="utf-8")) == {"relationships": []}  # never overwritten by policy data

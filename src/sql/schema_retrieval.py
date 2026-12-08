@@ -522,6 +522,9 @@ async def retrieve_schema_from_qdrant(
                             "pairs_checked": route_plan.pairs_checked,
                             "pairs_routed": route_plan.pairs_routed,
                             "skipped": dict(route_plan.skipped),
+                            "deep_routes_considered": route_plan.deep_considered,
+                            "route_skipped_low_score": dict(route_plan.skipped).get("low_score", 0),
+                            "route_skipped_sibling": dict(route_plan.skipped).get("siblings", 0),
                         },
                     )
             except Exception as route_err:  # noqa: BLE001 - routes are an extra; retrieval carries on without them
@@ -685,12 +688,37 @@ async def retrieve_schema_from_qdrant(
         # (the raw DDL of a wide table is several times larger). Everything else keeps the original raw estimate.
         dialect_key_for_budget = dialect.sqlglot_dialect if hasattr(dialect, "sqlglot_dialect") else None
         use_compacted_cost = route_mode == "apply" and is_feature_enabled("schema_compaction_enabled")
+        # The bridge tables of one route are taken together or not at all: a route with a bridge missing helps nobody.
+        route_groups: list[list[str]] = []
+        if route_plan is not None and route_bridge_tables:
+            added_bridges = set(route_bridge_tables)
+            route_groups = [m for m in ([t for t in r.tables[1:-1] if t in added_bridges] for r in route_plan.routes) if len(m) >= 2]
         selected, dropped = select_schema_within_budget(
             candidate_list,
             token_budget=DEFAULT_SCHEMA_TOKEN_BUDGET,
             id_key="table_name",
             cost_fn=_compacted_cost_fn(dialect_key_for_budget) if use_compacted_cost else None,
+            atomic_groups=route_groups or None,
         )
+        if route_plan is not None and route_mode == "apply" and route_plan.routes:
+            try:
+                outcome = route_plan.outcome(c["table_name"] for c in selected if isinstance(c, dict))
+                log_telemetry(
+                    query_id="",
+                    stage="route_budget_outcome",
+                    extra={
+                        "db_id": db_id,
+                        "routes_planned": len(route_plan.routes),
+                        "routes_applied": outcome["applied"],
+                        "deep_routes_applied": outcome["deep_applied"],
+                        "route_skipped_budget": outcome["skipped_budget"],
+                        "route_skipped_missing_endpoint": outcome["skipped_missing_endpoint"],
+                    },
+                )
+                if outcome["skipped_budget"]:
+                    logger.info("route_skipped_budget=%d for %s: a route's bridge tables did not fit the schema budget", outcome["skipped_budget"], db_id)
+            except Exception as outcome_err:  # noqa: BLE001 - telemetry only
+                logger.debug("Route budget outcome not logged for %s: %s", db_id, outcome_err)
 
         original_table_count = len(candidate_list)
         budgeted_table_count = len(selected)
