@@ -271,7 +271,7 @@ def test_a_planner_crash_never_breaks_retrieval(dbs: Path, monkeypatch: pytest.M
 def test_route_bridge_telemetry_stages_are_kept_and_not_recorded_as_unknown() -> None:
     from src.utils.telemetry import ALLOWED_STAGES
 
-    assert {"route_bridge_shadow", "route_bridge_applied"} <= ALLOWED_STAGES
+    assert {"route_bridge_shadow", "route_bridge_applied", "route_budget_outcome"} <= ALLOWED_STAGES
 
 
 # ----------------------------------------------------------------------------------------------- deep routes keep their own floor
@@ -333,7 +333,8 @@ def test_a_stricter_caller_floor_and_a_deep_floor_can_still_be_set() -> None:
     four = ["a", "b1", "b2", "b3", "z"]
     idx = _idx(_pair(four, 0.42, tier="deep"))
     assert ri.plan_route_bridges(["a", "z"], DB, index=idx, available=_avail(four), deep_min_score=0.5).bridges == ()  # type: ignore[union-attr]
-    assert ri.plan_route_bridges(["a", "z"], DB, index=idx, available=_avail(four), min_score=0.3, deep_min_score=0.5).bridges == ("b1", "b2", "b3")  # type: ignore[union-attr]
+    assert ri.plan_route_bridges(["a", "z"], DB, index=idx, available=_avail(four), min_score=0.3, deep_min_score=0.5).bridges == ()  # type: ignore[union-attr]  # an explicit deep floor is the floor, whatever min_score says
+    assert ri.plan_route_bridges(["a", "z"], DB, index=idx, available=_avail(four), min_score=0.9, deep_min_score=0.4).bridges == ("b1", "b2", "b3")  # type: ignore[union-attr]  # and a lower one is honoured too
 
 
 def test_the_outcome_of_a_plan_says_why_a_route_was_not_shown() -> None:
@@ -424,6 +425,9 @@ def test_a_five_hop_deep_route_with_four_bridges_is_injected_with_every_join_hin
         assert f"- {x}.{y}_id -> {y}.{y}_id" in out
     planned = next(c for c in calls if c["stage"] == "route_bridge_applied")["extra"]
     assert planned["deep_routes_considered"] == 1 and planned["route_skipped_low_score"] == 0 and planned["route_skipped_sibling"] == 0
+    from src.utils.telemetry import ALLOWED_STAGES
+
+    assert {c["stage"] for c in calls} <= ALLOWED_STAGES  # the real logger turns any other stage into "unknown"
     done = next(c for c in calls if c["stage"] == "route_budget_outcome")["extra"]
     assert done["routes_applied"] == 1 and done["deep_routes_applied"] == 1 and done["route_skipped_budget"] == 0 and done["route_skipped_missing_endpoint"] == 0
 

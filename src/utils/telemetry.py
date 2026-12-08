@@ -43,6 +43,7 @@ ALLOWED_STAGES = frozenset({
     "schema_compaction_applied",
     "route_bridge_shadow",
     "route_bridge_applied",
+    "route_budget_outcome",
     "schema_contract_shadow",
     "schema_contract_applied",
     "soft_delete_guard_shadow",

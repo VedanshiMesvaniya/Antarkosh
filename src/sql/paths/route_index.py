@@ -259,7 +259,8 @@ def plan_route_bridges(
                 continue
             routed += 1
             deep_considered += route.tier == "deep"
-            if route.score < (min(min_score, deep_min_score) if route.tier == "deep" else min_score):
+            required_score = deep_min_score if route.tier == "deep" else min_score
+            if route.score < required_score:
                 skipped["low_score"] += 1
                 continue
             if route.shape in EXCLUDED_SHAPES:
