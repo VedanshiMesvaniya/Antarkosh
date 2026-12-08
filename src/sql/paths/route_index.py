@@ -30,7 +30,7 @@ import json
 import logging
 import sys
 import threading
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -105,6 +105,16 @@ class RoutePlan:
             else:
                 counts["skipped_missing_endpoint"] += 1
         return counts
+
+
+@dataclass(frozen=True)
+class EndpointRecovery:
+    """One independently evidenced endpoint that completes an otherwise unreachable indirect route."""
+
+    endpoint: str
+    via: str
+    route: PlannedRoute
+    evidence_score: float
 
 
 class RouteIndex:
@@ -288,6 +298,66 @@ def plan_route_bridges(
     return RoutePlan(tuple(chosen), tuple(planned), checked, routed, tuple((k, v) for k, v in skipped.items() if v), deep_considered)
 
 
+def recover_route_endpoint(
+    seeds: Sequence[str],
+    candidates: Mapping[str, float],
+    db_id: str,
+    *,
+    available: Iterable[str] | None = None,
+    max_add: int = MAX_BRIDGES,
+    min_score: float = MIN_ROUTE_SCORE,
+    max_seeds: int = MAX_SEEDS,
+    index: RouteIndex | None = None,
+    deep_min_score: float = DEEP_MIN_ROUTE_SCORE,
+) -> EndpointRecovery | None:
+    """Recover one missing endpoint when ordinary seed-pair planning found no route.
+
+    ``candidates`` must already be independently evidenced by the question (the caller supplies only exact table-name
+    matches). This helper does not search the catalog or invent a relationship: it merely proves that one such endpoint
+    and one existing seed have a stored, safe indirect route. The returned endpoint and every bridge are intended to be
+    budgeted as one bundle by the caller.
+    """
+    idx = index if index is not None else load_route_index(db_id)
+    if idx is None:
+        return None
+
+    ordered: list[str] = []
+    for table in seeds:
+        name = str(table).lower()
+        if name and name not in ordered:
+            ordered.append(name)
+    ordered = ordered[:max_seeds]
+    if not ordered:
+        return None
+    seed_set = set(ordered)
+    exist = {t.lower() for t in available} if available is not None else None
+
+    safe: list[tuple[float, float, int, str, str, IndexedRoute]] = []
+    for raw_endpoint, raw_evidence in candidates.items():
+        endpoint = str(raw_endpoint).lower()
+        try:
+            evidence_score = float(raw_evidence)
+        except (TypeError, ValueError):
+            continue
+        if not endpoint or endpoint in seed_set or evidence_score <= 0:
+            continue
+        for via in ordered:
+            route = idx.best(via, endpoint)
+            if route is None or route.shape in EXCLUDED_SHAPES:
+                continue
+            required_score = deep_min_score if route.tier == "deep" else min_score
+            if route.score < required_score or len(route.tables[1:-1]) > max_add:
+                continue
+            if exist is not None and any(table not in exist for table in route.tables):
+                continue
+            safe.append((-evidence_score, -route.score, len(route.tables), endpoint, via, route))
+    if not safe:
+        return None
+    _neg_evidence, _neg_score, _hops, endpoint, via, route = min(safe)
+    planned = PlannedRoute(route.tables, route.score, tuple(f"- {left} -> {right}" for left, right in route.steps), route.tier)
+    return EndpointRecovery(endpoint, via, planned, -_neg_evidence)
+
+
 def merge_join_hints(existing: str, extra_lines: Sequence[str]) -> str:
     """Append route join lines to the compactor's ``Join Hints:`` block (creating it when there is none), skipping repeats."""
     if not extra_lines:
@@ -306,6 +376,7 @@ __all__ = [
     "DEEP_MIN_ROUTE_SCORE",
     "MAX_BRIDGES",
     "MIN_ROUTE_SCORE",
+    "EndpointRecovery",
     "IndexedRoute",
     "PlannedRoute",
     "RouteIndex",
@@ -314,4 +385,5 @@ __all__ = [
     "load_route_index",
     "merge_join_hints",
     "plan_route_bridges",
+    "recover_route_endpoint",
 ]

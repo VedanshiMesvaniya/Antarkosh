@@ -314,7 +314,16 @@ def test_prompt_section_sizes_are_logged_only_when_the_flags_are_on(flags, promp
     text = pb.build_sql_prompt("q", "TABLE t (\n id int\n)", _D(), db_id=DB)
     assert events and events[0]["stage"] == "prompt_sections"
     tokens = events[0]["extra"]["tokens"]
-    assert set(tokens) == {"schema", "behavioral_atlas", "column_glossary", "relationships", "readability_rules", "total_prompt"}
+    assert set(tokens) == {
+    "schema",
+    "behavioral_atlas",
+    "column_glossary",
+    "policy_mappings",
+    "policy_value_encodings",
+    "relationships",
+    "readability_rules",
+    "total_prompt",
+}
     assert tokens["total_prompt"] >= tokens["schema"] > 0 and "ATLAS" in text
 
 

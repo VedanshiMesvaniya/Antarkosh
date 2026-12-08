@@ -490,15 +490,60 @@ async def retrieve_schema_from_qdrant(
         # without it, or with the flags off, nothing here changes.
         route_plan = None
         route_bridge_tables: list[str] = []
+        route_endpoint_tables: list[str] = []
         if route_mode:
             try:
-                from src.sql.paths.route_index import plan_route_bridges
+                from src.sql.paths.route_index import (
+                    RoutePlan,
+                    plan_route_bridges,
+                    recover_route_endpoint,
+                )
 
                 route_plan = plan_route_bridges(
                     [c["table_name"] for c in candidate_list], db_id, available=set(full_ddls)
                 )
+                # A long route is invisible when vector retrieval finds only one of its endpoints. Recover at most one other
+                # endpoint, and only when the question explicitly names that table and the stored route passes the same safety
+                # checks as ordinary bridge planning. This is deliberately after normal planning: existing seed-pair behavior is
+                # unchanged, and shadow mode records the opportunity without changing the prompt or later contract planning.
+                endpoint_recovery = None
+                if route_plan is not None and not route_plan.routes and terms_on and full_ddls:
+                    from src.sql.retrieval_terms import question_evidence
+
+                    evidence = question_evidence(query, extra_terms, db_id, full_ddls)
+                    explicit_endpoints = {
+                        table: item.score
+                        for table, item in evidence.items()
+                        if item.strong_table and item.score >= 3.0
+                    }
+                    endpoint_recovery = recover_route_endpoint(
+                        [c["table_name"] for c in candidate_list],
+                        explicit_endpoints,
+                        db_id,
+                        available=set(full_ddls),
+                    )
+                    if endpoint_recovery is not None and route_mode == "apply":
+                        recovered = endpoint_recovery.route
+                        route_plan = RoutePlan(
+                            bridges=tuple(recovered.tables[1:-1]),
+                            routes=(recovered,),
+                            pairs_checked=route_plan.pairs_checked,
+                            pairs_routed=route_plan.pairs_routed,
+                            skipped=route_plan.skipped,
+                            deep_considered=route_plan.deep_considered,
+                        )
                 if route_plan is not None:
                     if route_mode == "apply":
+                        if endpoint_recovery is not None:
+                            endpoint = endpoint_recovery.endpoint
+                            if endpoint in full_ddls and endpoint not in seen_tables:
+                                seen_tables.add(endpoint)
+                                route_endpoint_tables.append(endpoint)
+                                candidate_list.append({
+                                    "table_name": endpoint,
+                                    "ddl": full_ddls[endpoint],
+                                    "source": "route_endpoint",
+                                })
                         for bridge in route_plan.bridges:
                             if bridge in full_ddls and bridge not in seen_tables:
                                 seen_tables.add(bridge)
@@ -508,9 +553,11 @@ async def retrieve_schema_from_qdrant(
                                     "ddl": full_ddls[bridge],
                                     "source": "route_bridge",
                                 })
-                        if route_bridge_tables:
-                            retrieved_schema += "\n\n-- Bridge tables on an indirect join route:\n" + "\n\n".join(
-                                full_ddls[b] for b in route_bridge_tables
+                        route_added = route_endpoint_tables + route_bridge_tables
+                        if route_added:
+                            heading = "-- Tables on an indirect join route:" if route_endpoint_tables else "-- Bridge tables on an indirect join route:"
+                            retrieved_schema += f"\n\n{heading}\n" + "\n\n".join(
+                                full_ddls[b] for b in route_added
                             )
                     log_telemetry(
                         query_id="",
@@ -525,12 +572,23 @@ async def retrieve_schema_from_qdrant(
                             "deep_routes_considered": route_plan.deep_considered,
                             "route_skipped_low_score": dict(route_plan.skipped).get("low_score", 0),
                             "route_skipped_sibling": dict(route_plan.skipped).get("siblings", 0),
+                            "endpoint_recovery": (
+                                {
+                                    "endpoint": endpoint_recovery.endpoint,
+                                    "via": endpoint_recovery.via,
+                                    "evidence_score": endpoint_recovery.evidence_score,
+                                    "route": list(endpoint_recovery.route.tables),
+                                }
+                                if endpoint_recovery is not None
+                                else None
+                            ),
                         },
                     )
             except Exception as route_err:  # noqa: BLE001 - routes are an extra; retrieval carries on without them
                 logger.warning("Route bridge planning failed for %s: %s", db_id, route_err)
                 route_plan = None
                 route_bridge_tables = []
+                route_endpoint_tables = []
 
         # 1-hop graph expansion: add directly connected neighbor tables if missing
         neighbors = get_1hop_neighbors(retrieved_tables, db_id=db_id)
@@ -692,7 +750,13 @@ async def retrieve_schema_from_qdrant(
         route_groups: list[list[str]] = []
         if route_plan is not None and route_bridge_tables:
             added_bridges = set(route_bridge_tables)
-            route_groups = [m for m in ([t for t in r.tables[1:-1] if t in added_bridges] for r in route_plan.routes) if len(m) >= 2]
+            recovered_endpoints = set(route_endpoint_tables)
+            for route in route_plan.routes:
+                bundle = [t for t in route.tables[1:-1] if t in added_bridges]
+                if route.tables[-1] in recovered_endpoints:
+                    bundle.append(route.tables[-1])
+                if len(bundle) >= 2:
+                    route_groups.append(bundle)
         selected, dropped = select_schema_within_budget(
             candidate_list,
             token_budget=DEFAULT_SCHEMA_TOKEN_BUDGET,

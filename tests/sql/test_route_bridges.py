@@ -147,6 +147,18 @@ def test_planner_without_a_file_is_none(dbs: Path) -> None:
     assert ri.plan_route_bridges(["a", "b"], DB) is None
 
 
+def test_endpoint_recovery_requires_an_evidenced_missing_endpoint_and_the_same_safe_route() -> None:
+    chain = ["hdr", "b1", "b2", "b3", "kind"]
+    idx = _idx(_pair(chain, score=0.42, tier="deep"))
+    recovery = ri.recover_route_endpoint(["hdr", "d1"], {"kind": 3.0}, DB, index=idx, available=_avail(chain + ["d1"]))
+    assert recovery is not None
+    assert recovery.endpoint == "kind" and recovery.via == "hdr" and recovery.route.tables == tuple(chain)
+    assert recovery.route.tier == "deep" and recovery.evidence_score == 3.0
+    assert ri.recover_route_endpoint(["hdr"], {"kind": 0.0}, DB, index=idx, available=_avail(chain)) is None
+    sibling = _idx(_pair(chain, shape="siblings", tier="deep"))
+    assert ri.recover_route_endpoint(["hdr"], {"kind": 3.0}, DB, index=sibling, available=_avail(chain)) is None
+
+
 def test_hint_lines_show_only_routes_that_fully_survived_the_budget() -> None:
     idx = _idx(_pair(["a", "m", "z"]))
     plan = ri.plan_route_bridges(["a", "z"], DB, index=idx, available={"a", "m", "z"})
@@ -215,8 +227,8 @@ def _world(monkeypatch: pytest.MonkeyPatch, chain_len: int, cols: int, hubs: int
     return chain, tables, "\n\n".join(tables.values())
 
 
-def _retrieve(tables: dict[str, str], full: str) -> str:
-    return asyncio.run(sr.retrieve_schema_from_qdrant("q", full, _store(tables, ["hdr", "kind", "d1", "d2"]), _Emb(), db_id=DB))
+def _retrieve(tables: dict[str, str], full: str, *, query: str = "q", hits: list[str] | None = None) -> str:
+    return asyncio.run(sr.retrieve_schema_from_qdrant(query, full, _store(tables, hits or ["hdr", "kind", "d1", "d2"]), _Emb(), db_id=DB))
 
 
 def _present(out: str) -> set[str]:
@@ -272,6 +284,60 @@ def test_route_bridge_telemetry_stages_are_kept_and_not_recorded_as_unknown() ->
     from src.utils.telemetry import ALLOWED_STAGES
 
     assert {"route_bridge_shadow", "route_bridge_applied", "route_budget_outcome"} <= ALLOWED_STAGES
+
+
+def test_an_explicit_missing_endpoint_recovers_one_long_route_and_is_budgeted_with_its_bridges(dbs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.sql.retrieval_terms import TableEvidence
+
+    chain, tables, full = _world(
+        monkeypatch,
+        chain_len=4,
+        cols=25,
+        hubs=0,
+        flags={"auto_prompt_inject": True, "auto_retrieval_apply": True},
+    )
+    _write(dbs, [_pair(chain, score=0.42, tier="deep")])
+    monkeypatch.setattr(
+        "src.sql.retrieval_terms.question_evidence",
+        lambda *_args, **_kwargs: {"kind": TableEvidence("kind", 3.0, ("table name: kind",), True)},
+    )
+    calls = _telemetry(monkeypatch)
+    groups: list[Any] = []
+    real = sr.select_schema_within_budget
+    monkeypatch.setattr(sr, "select_schema_within_budget", lambda *a, **kw: (groups.append(kw.get("atomic_groups")), real(*a, **kw))[1])
+
+    out = _retrieve(tables, full, query="show hdr by kind", hits=["hdr", "d1", "d2"])
+
+    assert set(chain) <= _present(out)
+    assert any(chain[1:] in group_set for group_set in groups if group_set)  # missing endpoint + every bridge fit or are dropped together
+    planned = next(c for c in calls if c["stage"] == "route_bridge_applied")["extra"]
+    assert planned["endpoint_recovery"] == {
+        "endpoint": "kind",
+        "via": "hdr",
+        "evidence_score": 3.0,
+        "route": chain,
+    }
+
+
+def test_endpoint_recovery_never_uses_column_or_meaning_evidence_alone(dbs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.sql.retrieval_terms import TableEvidence
+
+    chain, tables, full = _world(
+        monkeypatch,
+        chain_len=4,
+        cols=25,
+        hubs=0,
+        flags={"auto_prompt_inject": True, "auto_retrieval_apply": True},
+    )
+    _write(dbs, [_pair(chain, score=0.42, tier="deep")])
+    monkeypatch.setattr(
+        "src.sql.retrieval_terms.question_evidence",
+        lambda *_args, **_kwargs: {"kind": TableEvidence("kind", 2.0, ("column name: kind",), False)},
+    )
+
+    out = _retrieve(tables, full, query="show hdr detail", hits=["hdr", "d1", "d2"])
+
+    assert "kind" not in _present(out) and "Join Hints:" not in out
 
 
 # ----------------------------------------------------------------------------------------------- deep routes keep their own floor
