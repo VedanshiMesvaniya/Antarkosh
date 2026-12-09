@@ -37,6 +37,16 @@ def _pair(tables: list[str], score: float = 0.8, shape: str = "chain", tier: str
             "routes": [{"score": score, "shape": shape, "tables": tables, "joins": joins}]}
 
 
+def _qualified_pair(tables: list[str], score: float = 0.8, shape: str = "chain", tier: str = "near") -> dict[str, Any]:
+    joins = [
+        {"from": f"{left}.{right.rsplit('.', 1)[-1]}_id", "to": f"{right}.{right.rsplit('.', 1)[-1]}_id", "confidence": 0.9,
+         "evidence": ["declared"], "direction": "many_to_one"}
+        for left, right in itertools.pairwise(tables)
+    ]
+    return {"a": tables[0], "b": tables[-1], "hops": len(tables) - 1, "score": score, "tier": tier,
+            "routes": [{"score": score, "shape": shape, "tables": tables, "joins": joins}]}
+
+
 def _write(root: Path, pairs: list[dict[str, Any]], db: str = DB) -> Path:
     folder = root / db / "schema"
     folder.mkdir(parents=True, exist_ok=True)
@@ -91,6 +101,34 @@ def test_index_reloads_when_the_file_changes(dbs: Path) -> None:
     path.touch()
     second = ri.load_route_index(DB)
     assert second is not first and len(second) == 2
+
+
+def test_index_reads_qts_style_schema_qualified_routes_with_bare_retrieval_names(dbs: Path) -> None:
+    _write(dbs, [_qualified_pair(["dbo.quantity", "dbo.supplier_codes", "dbo.plant_master"])])
+    idx = ri.load_route_index(DB)
+    assert idx is not None
+    route = idx.best("quantity", "dbo.plant_master")
+    assert route is not None
+    assert route.tables == ("quantity", "supplier_codes", "plant_master")
+    assert route.steps == (("quantity.supplier_codes_id", "supplier_codes.supplier_codes_id"), ("supplier_codes.plant_master_id", "plant_master.plant_master_id"))
+
+
+def test_index_rejects_a_schema_qualified_route_when_its_bare_name_is_ambiguous(dbs: Path) -> None:
+    _write(dbs, [
+        _qualified_pair(["dbo.orders", "dbo.a", "dbo.customers"]),
+        _qualified_pair(["audit.orders", "audit.b", "audit.events"]),
+    ])
+    assert ri.load_route_index(DB) is None
+
+
+def test_index_uses_the_catalog_to_reject_an_omitted_schema_name_collision(dbs: Path) -> None:
+    _write(dbs, [_qualified_pair(["dbo.orders", "dbo.a", "dbo.customers"])])
+    schema = dbs / DB / "schema" / "schema.json"
+    schema.write_text(json.dumps({"tables": [
+        {"name": "orders", "schema": "dbo", "qualified_name": "dbo.orders"},
+        {"name": "orders", "schema": "audit", "qualified_name": "audit.orders"},
+    ]}), encoding="utf-8")
+    assert ri.load_route_index(DB) is None
 
 
 # ----------------------------------------------------------------------------------------------- the planner
@@ -157,6 +195,22 @@ def test_endpoint_recovery_requires_an_evidenced_missing_endpoint_and_the_same_s
     assert ri.recover_route_endpoint(["hdr"], {"kind": 0.0}, DB, index=idx, available=_avail(chain)) is None
     sibling = _idx(_pair(chain, shape="siblings", tier="deep"))
     assert ri.recover_route_endpoint(["hdr"], {"kind": 3.0}, DB, index=sibling, available=_avail(chain)) is None
+
+
+def test_endpoint_recovery_adds_every_safe_evidenced_route_that_fits_the_shared_cap() -> None:
+    first = ["hdr", "b1", "kind"]
+    second = ["hdr", "b2", "type"]
+    idx = _idx(_pair(first), _pair(second, score=0.7))
+    recovered = ri.recover_route_endpoints(
+        ["hdr", "d1"], {"kind": 3.0, "type": 4.0}, DB, index=idx,
+        available=_avail(first + second + ["d1"]), max_add=4,
+    )
+    assert [item.endpoint for item in recovered] == ["type", "kind"]
+    assert [item.route.tables for item in recovered] == [tuple(second), tuple(first)]
+    assert ri.recover_route_endpoints(
+        ["hdr"], {"kind": 3.0, "type": 4.0}, DB, index=idx,
+        available=_avail(first + second), max_add=3,
+    ) == (recovered[0],)  # each endpoint and its bridge are indivisible; the second route cannot fit
 
 
 def test_hint_lines_show_only_routes_that_fully_survived_the_budget() -> None:

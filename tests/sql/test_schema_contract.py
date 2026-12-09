@@ -756,6 +756,27 @@ def test_shadow_mode_only_logs_the_country_route_and_the_evidence(dbs: Path, mon
     assert "germany" not in json.dumps(shadow).lower()  # telemetry carries table names and scores, not the question's values
 
 
+def test_country_guard_can_add_a_verified_route_without_turning_on_contract_pruning(dbs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = _supplier_catalog(dbs, address_has_supplier_id=False)
+    chain = ["gen_supplier_master", "sup_link", "geo_country"]
+    _write_routes(dbs)  # an unrelated normal route keeps the artifact shape realistic
+    folder = dbs / DB / "schema"
+    joins = [
+        {"from": "gen_supplier_master.supplier_id", "to": "sup_link.supplier_id", "confidence": 0.9, "evidence": ["declared"], "direction": "many_to_one"},
+        {"from": "sup_link.geo_id", "to": "geo_country.geo_id", "confidence": 0.9, "evidence": ["declared"], "direction": "many_to_one"},
+    ]
+    pair = {"a": chain[0], "b": chain[-1], "hops": 2, "score": 0.8, "tier": "near", "routes": [{"score": 0.8, "shape": "chain", "tables": chain, "joins": joins}]}
+    (folder / "join_paths.json").write_text(json.dumps({"generated_by": "auto_join_paths", "pairs": [pair]}), encoding="utf-8")
+    ri.clear_route_index_cache()
+    tables, full = _supplier_world(monkeypatch, raw, {"auto_prompt_inject": True, "auto_retrieval_apply": True, "auto_country_guard_apply": True})
+
+    out = _ask("how many suppliers from Germany", tables, full, ["gen_supplier_master", "gen_supplier_codes", "plant_master", "n1", "n2"])
+
+    assert {"gen_supplier_master", "sup_link", "geo_country"} <= _present(out)
+    assert {"n1", "n2"} <= _present(out)  # country routing adds a route but does not enable contract pruning
+    assert "- sup_link.geo_id -> geo_country.geo_id" in out
+
+
 def test_naming_a_country_never_touches_the_database_or_the_model(dbs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     raw = _supplier_catalog(dbs)
     tables, full = _supplier_world(monkeypatch, raw, SUPPLIER_APPLY)

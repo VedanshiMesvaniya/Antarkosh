@@ -494,39 +494,44 @@ async def retrieve_schema_from_qdrant(
         if route_mode:
             try:
                 from src.sql.paths.route_index import (
+                    MAX_BRIDGES,
                     RoutePlan,
                     plan_route_bridges,
-                    recover_route_endpoint,
+                    recover_route_endpoints,
                 )
 
                 route_plan = plan_route_bridges(
                     [c["table_name"] for c in candidate_list], db_id, available=set(full_ddls)
                 )
-                # A long route is invisible when vector retrieval finds only one of its endpoints. Recover at most one other
-                # endpoint, and only when the question explicitly names that table and the stored route passes the same safety
-                # checks as ordinary bridge planning. This is deliberately after normal planning: existing seed-pair behavior is
-                # unchanged, and shadow mode records the opportunity without changing the prompt or later contract planning.
-                endpoint_recovery = None
-                if route_plan is not None and not route_plan.routes and terms_on and full_ddls:
+                # Retrieval can miss any number of independently evidenced route endpoints. Add as many whole safe routes as fit
+                # the existing route cap, after ordinary seed-pair planning has had first call. The evidence comes only from this
+                # database's local catalog; neither a table nor a join is invented here.
+                endpoint_recoveries = ()
+                if route_plan is not None and terms_on and full_ddls:
                     from src.sql.retrieval_terms import question_evidence
 
                     evidence = question_evidence(query, extra_terms, db_id, full_ddls)
-                    explicit_endpoints = {
+                    evidenced_endpoints = {
                         table: item.score
                         for table, item in evidence.items()
-                        if item.strong_table and item.score >= 3.0
+                        if item.score >= 3.0
                     }
-                    endpoint_recovery = recover_route_endpoint(
+                    endpoint_recoveries = recover_route_endpoints(
                         [c["table_name"] for c in candidate_list],
-                        explicit_endpoints,
+                        evidenced_endpoints,
                         db_id,
                         available=set(full_ddls),
+                        max_add=max(0, MAX_BRIDGES - len(route_plan.bridges)),
                     )
-                    if endpoint_recovery is not None and route_mode == "apply":
-                        recovered = endpoint_recovery.route
+                    if endpoint_recoveries and route_mode == "apply":
+                        recovered_bridges = list(route_plan.bridges)
+                        for recovery in endpoint_recoveries:
+                            for bridge in recovery.route.tables[1:-1]:
+                                if bridge not in recovered_bridges:
+                                    recovered_bridges.append(bridge)
                         route_plan = RoutePlan(
-                            bridges=tuple(recovered.tables[1:-1]),
-                            routes=(recovered,),
+                            bridges=tuple(recovered_bridges),
+                            routes=(*route_plan.routes, *(r.route for r in endpoint_recoveries)),
                             pairs_checked=route_plan.pairs_checked,
                             pairs_routed=route_plan.pairs_routed,
                             skipped=route_plan.skipped,
@@ -534,8 +539,8 @@ async def retrieve_schema_from_qdrant(
                         )
                 if route_plan is not None:
                     if route_mode == "apply":
-                        if endpoint_recovery is not None:
-                            endpoint = endpoint_recovery.endpoint
+                        for recovery in endpoint_recoveries:
+                            endpoint = recovery.endpoint
                             if endpoint in full_ddls and endpoint not in seen_tables:
                                 seen_tables.add(endpoint)
                                 route_endpoint_tables.append(endpoint)
@@ -574,14 +579,23 @@ async def retrieve_schema_from_qdrant(
                             "route_skipped_sibling": dict(route_plan.skipped).get("siblings", 0),
                             "endpoint_recovery": (
                                 {
-                                    "endpoint": endpoint_recovery.endpoint,
-                                    "via": endpoint_recovery.via,
-                                    "evidence_score": endpoint_recovery.evidence_score,
-                                    "route": list(endpoint_recovery.route.tables),
+                                    "endpoint": endpoint_recoveries[0].endpoint,
+                                    "via": endpoint_recoveries[0].via,
+                                    "evidence_score": endpoint_recoveries[0].evidence_score,
+                                    "route": list(endpoint_recoveries[0].route.tables),
                                 }
-                                if endpoint_recovery is not None
+                                if endpoint_recoveries
                                 else None
                             ),
+                            "endpoint_recoveries": [
+                                {
+                                    "endpoint": recovery.endpoint,
+                                    "via": recovery.via,
+                                    "evidence_score": recovery.evidence_score,
+                                    "route": list(recovery.route.tables),
+                                }
+                                for recovery in endpoint_recoveries
+                            ],
                         },
                     )
             except Exception as route_err:  # noqa: BLE001 - routes are an extra; retrieval carries on without them
@@ -647,6 +661,17 @@ async def retrieve_schema_from_qdrant(
                 # prompt wording never disagree. Routes alone (join_paths.json) are not enough to judge a database.
                 judgeable = bool(_contract.trusted_edges(contract_rels))
                 will_apply = contract_mode == "apply" and is_feature_enabled("schema_compaction_enabled") and judgeable
+                # A country filter is a constrained route addition, not a request to prune unrelated schema groups. QTS keeps the
+                # wider contract in shadow mode, but its country guard is already in apply mode; let that existing opt-in add only
+                # a verified country path and leave all contract dropping disabled.
+                country_route_apply = False
+                if route_mode == "apply" and judgeable:
+                    try:
+                        from src.sql.country_guard import country_guard_mode
+
+                        country_route_apply = country_guard_mode(db_id) == "apply"
+                    except Exception as country_mode_err:  # noqa: BLE001 - route help stays off if its guard cannot be read
+                        logger.debug("Country route mode unavailable for %s: %s", db_id, country_mode_err)
                 evidence_scores: dict[str, float] = {}
                 protected: set[str] = set()
                 evidence_log: dict[str, Any] = {}
@@ -675,7 +700,7 @@ async def retrieve_schema_from_qdrant(
                             )
                         if filter_route is not None:
                             protected.update(filter_route.tables)
-                            if will_apply:
+                            if will_apply or country_route_apply:
                                 filter_applied = True
                                 # Route tables go ahead of the loose neighbours, so the token budget cuts neighbours first: a
                                 # table retrieval already had as a neighbour is promoted, a missing one is added.
@@ -720,7 +745,7 @@ async def retrieve_schema_from_qdrant(
                     if filter_route is not None:
                         extra_log["filter_route"] = {
                             "route": list(filter_route.tables),
-                            "added" if will_apply else "would_add": filter_added if will_apply else list(filter_route.add),
+                            "added" if filter_applied else "would_add": filter_added if filter_applied else list(filter_route.add),
                         }
                     policy_join_count = sum(1 for r in contract_rels if isinstance(r, dict) and r.get("source") == "policy_confirmed_join_paths")
                     if policy_join_count:
@@ -757,6 +782,10 @@ async def retrieve_schema_from_qdrant(
                     bundle.append(route.tables[-1])
                 if len(bundle) >= 2:
                     route_groups.append(bundle)
+        if filter_applied and filter_route is not None:
+            filter_bundle = [table for table in filter_route.tables if table in set(filter_added)]
+            if len(filter_bundle) >= 2:
+                route_groups.append(filter_bundle)
         selected, dropped = select_schema_within_budget(
             candidate_list,
             token_budget=DEFAULT_SCHEMA_TOKEN_BUDGET,

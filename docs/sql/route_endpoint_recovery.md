@@ -1,20 +1,20 @@
-# Route endpoint recovery: bounded fix for long indirect joins
+# Indirect route recovery: safe multi-hop SQL prompts
 
 ## Problem observed after the QTS resync
 
-`join_paths.json` contains safe 2-to-5-hop routes, including routes built from confirmed policy joins. The existing prompt path plans a route only after **both endpoints** are already in the retrieval candidates. A valid route is therefore missed when retrieval finds one business table but not the other.
+`join_paths.json` contains safe 2-to-5-hop routes, including routes built from confirmed policy joins. The existing prompt path initially planned a route only after **both endpoints** were already in the retrieval candidates. QTS also writes those routes as `dbo.table` while retrieval uses `table`, making otherwise valid indirect routes invisible.
 
 This is a retrieval gap, not a reason to publish inferred relationships or make one database policy authoritative.
 
 ## Implementation
 
-The recovery is a guarded extension of the Phase 12 route-bridge flow:
+Recovery is a guarded extension of the Phase 12 route-bridge flow:
 
 1. Normal `plan_route_bridges()` runs first unchanged.
-2. Only when it finds no usable route, local catalog metadata is checked.
-3. At most one missing endpoint is eligible. A word in the user's question must match the endpoint's own table name (`strong_table`, score at least `3.0`). Column, comment, glossary and generated-meaning matches alone do not qualify.
-4. `recover_route_endpoint()` accepts it only when it and one existing seed have a stored indirect route that passes normal safeguards: route score floor, not `siblings`, every table present, at most four bridges.
-5. Apply mode adds that endpoint and all its bridges as one atomic token-budget bundle. The prompt gets a full usable route or none of the new route tables and no dangling join hint.
+2. Route names and join hints are normalized from a schema-qualified name only when that bare name is unique. An ambiguous same-named table from two schemas is ignored rather than guessed.
+3. Catalog evidence identifies every relevant missing endpoint, not just one. A candidate needs independent local metadata evidence of at least `3.0`; a table or join is never invented.
+4. `recover_route_endpoints()` accepts every route that fits the shared route cap and passes normal safeguards: route score floor, not `siblings`, and every table present.
+5. Apply mode adds each endpoint and all of its bridges as an atomic token-budget bundle. The prompt gets a full usable route or none of its new tables and no dangling join hint.
 
 Code: `src/sql/paths/route_index.py` and `src/sql/schema_retrieval.py`.
 
@@ -24,7 +24,7 @@ Code: `src/sql/paths/route_index.py` and `src/sql/schema_retrieval.py`.
 |---|---|
 | Both prompt flags off | Off; previous retrieval path is unchanged. |
 | `auto_prompt_shadow: true` | Logs a possible recovery only; no prompt or contract change. |
-| `auto_prompt_inject: true` and `auto_retrieval_apply: true` | Adds one validated endpoint and its bridge bundle. |
+| `auto_prompt_inject: true` and `auto_retrieval_apply: true` | Adds all validated endpoint/bridge bundles that fit the existing cap. |
 
 No feature-flag YAML change is needed: QTS already has both apply flags. Other databases remain unchanged unless they already opted into both features. `erp_main` stays pinned because its route index is never read.
 
@@ -33,15 +33,15 @@ No feature-flag YAML change is needed: QTS already has both apply flags. Other d
 * No database read, data scan, relationship creation or policy publication.
 * No change to `relationships.json`, publish thresholds, policy parsing or composite-policy treatment.
 * No replacement of normal vector retrieval, anchors, graph expansion or normal seed-pair planning.
-* No recovery of several endpoints or arbitrary tables for a vague question.
+* No recovery of arbitrary tables for a vague question; multiple endpoints require independent metadata evidence and a stored safe route.
 
 ## Observability and tests
 
-`route_bridge_applied` / `route_bridge_shadow` now include `endpoint_recovery`: `null`, or the endpoint, existing seed, evidence score and stored route. The existing `route_budget_outcome` says whether the bundle survived.
+`route_bridge_applied` / `route_bridge_shadow` retain `endpoint_recovery` for compatibility and add `endpoint_recoveries` for every accepted endpoint. The existing `route_budget_outcome` says whether each bundle survived.
 
-`tests/sql/test_route_bridges.py` covers successful recovery, deep-score and sibling rejection, atomic budgeting, weak column/meaning-only evidence rejection, shadow mode, direct route planning and no-route behavior.
+`tests/sql/test_route_bridges.py` covers qualified QTS-style names, ambiguous schema-name rejection, multiple recoveries, deep-score and sibling rejection, atomic budgeting, shadow mode, direct route planning and no-route behavior.
 
-Focused verification: `35 passed` in `tests/sql/test_route_bridges.py`.
+Focused verification: route, country-guard, and schema-contract coverage passes with the generalized route cases; the full `tests/sql` suite also passes.
 
 ## QTS validation
 
