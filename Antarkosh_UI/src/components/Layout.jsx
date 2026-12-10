@@ -32,22 +32,38 @@ export function Layout() {
   useEffect(() => {
     if (typeof window === 'undefined') return undefined
 
-    const root = document.documentElement
-    let timerId = null
+    const timers = new Map()
+    const scrollIdleMs = 900
 
-    const markScrolling = () => {
-      root.dataset.scrolling = 'true'
-      window.clearTimeout(timerId)
-      timerId = window.setTimeout(() => {
-        delete root.dataset.scrolling
-      }, 700)
+    const markScrolling = (event) => {
+      const target = event.target === document ? document.documentElement : event.target
+      if (!(target instanceof HTMLElement)) return
+
+      if (target.dataset.scrolling !== 'true') {
+        target.dataset.scrolling = 'true'
+      }
+
+      const prevTimer = timers.get(target)
+      if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer)
+      }
+
+      const nextTimer = window.setTimeout(() => {
+        delete target.dataset.scrolling
+        timers.delete(target)
+      }, scrollIdleMs)
+
+      timers.set(target, nextTimer)
     }
 
-    window.addEventListener('scroll', markScrolling, true)
+    window.addEventListener('scroll', markScrolling, { capture: true, passive: true })
     return () => {
-      window.removeEventListener('scroll', markScrolling, true)
-      window.clearTimeout(timerId)
-      delete root.dataset.scrolling
+      window.removeEventListener('scroll', markScrolling, { capture: true })
+      for (const [el, timerId] of timers) {
+        window.clearTimeout(timerId)
+        delete el.dataset.scrolling
+      }
+      timers.clear()
     }
   }, [])
 
@@ -81,7 +97,7 @@ export function Layout() {
       <Sidebar />
       <main className="content">
         <Header />
-        <div className="main-scroll">
+        <div className="main-scroll scrollbar-auto">
           <div className="workspace">
             <Outlet />
           </div>
