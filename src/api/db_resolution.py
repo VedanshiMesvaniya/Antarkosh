@@ -1,9 +1,10 @@
 """Which database a question is answered from, decided by the server for every request.
 
-Order: the database id the request names, else the user's own current database, else the default
-database (exactly the behaviour before per-user databases existed). Access and "is it active" are
-checked the same way for both sources. A user whose chosen database is no longer available is told so;
-they are never silently moved to a different database.
+Order: the database id the request names, else the user's own current database. For a regular user
+with no selection, one active non-default database that an administrator shared with them is used
+automatically. All other cases use the default database. Access and "is it active" are checked the
+same way for every source. A user whose chosen database is no longer available is told so; the
+server never guesses between several shared databases.
 
 Origin: new (no previous file)
 """
@@ -17,11 +18,34 @@ from src.sql.knowledge.loaders import DEFAULT_DB_ID, validate_db_id
 
 def resolve_target_db(requested: str | None, user: str) -> str:
     from src.core.active_db import get_active_db
-    from src.sql.registry import can_access_database, is_database_active
+    from src.api.auth import is_admin_user
+    from src.sql.registry import can_access_database, is_database_active, list_databases
 
     explicit = requested is not None
     chosen = requested if explicit else get_active_db(user)
     if chosen is None:
+        # Regular users do not manage or choose database connections. When an
+        # administrator has shared exactly one ready database, that grant is
+        # the unambiguous routing instruction for this user.
+        if not is_admin_user(user):
+            shared = [
+                str(db.get("id"))
+                for db in list_databases()
+                if db.get("id") != DEFAULT_DB_ID
+                # A wildcard makes a database available but is not an
+                # administrator's assignment of it as this user's workspace.
+                # Auto-routing is deliberately limited to explicit grants.
+                and user in (db.get("allowed_users") or [])
+                and can_access_database(str(db.get("id") or ""), user)
+                and is_database_active(str(db.get("id") or ""))
+            ]
+            if len(shared) == 1:
+                return shared[0]
+            if len(shared) > 1:
+                raise HTTPException(
+                    status_code=409,
+                    detail="More than one database is shared with your account. Ask an administrator to assign one default database.",
+                )
         return DEFAULT_DB_ID
 
     try:

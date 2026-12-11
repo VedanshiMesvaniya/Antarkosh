@@ -365,3 +365,16 @@ export async function updateDocumentAccessApi(documentId, allowedUsers) {
   return response.data
 }
 
+// Admin-only: control which signed-in users may select and query a database.
+export async function getDatabaseAccessApi(dbId) {
+  const response = await http.get(`/databases/${dbId}/access`)
+  return response.data
+}
+
+export async function updateDatabaseAccessApi(dbId, allowedUsers) {
+  const response = await http.post(`/databases/${dbId}/access`, {
+    allowed_users: allowedUsers,
+  })
+  return response.data
+}
+

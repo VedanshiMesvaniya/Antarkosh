@@ -1853,3 +1853,37 @@ button:disabled { cursor: not-allowed; }
 .db-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--color-border-strong); }
 .db-badge--active { color: var(--color-success); border-color: currentColor; }
 .db-badge--idle { color: var(--color-warning); border-color: currentColor; }
+
+/* Database access: admins grant existing accounts access to the selected database. */
+.database-access-card { margin-top: 20px; }
+.database-access-card__header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--color-border); }
+.database-access-card__title-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.database-access-card__title-row .settings-card__title { margin: 0; }
+.database-access-card__icon { color: var(--accent); }
+.database-access-card__id { padding: 2px 8px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent); font-size: var(--text-xs); font-weight: 600; }
+.database-access-card__description { max-width: 580px; margin: 6px 0 0; color: var(--color-text-muted); font-size: var(--text-sm); line-height: 1.5; }
+.database-access-card__summary { display: flex; align-items: flex-end; flex-direction: column; gap: 8px; flex-shrink: 0; }
+.database-access-card__count { color: var(--color-text-muted); font-size: var(--text-xs); text-align: right; }
+.database-access-card__toggle { display: inline-flex; align-items: center; gap: 6px; }
+.database-access-card__chevron { transition: transform 160ms ease; }
+.database-access-card__chevron--open { transform: rotate(180deg); }
+.database-access-card__content { padding-top: 14px; }
+.database-access-card__actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.database-access-card__action, .database-access-card__save { display: inline-flex; align-items: center; gap: 6px; }
+.database-access-card__loading, .database-access-card__empty { display: flex; align-items: center; gap: 8px; min-height: 72px; margin: 0; color: var(--color-text-muted); font-size: var(--text-sm); }
+.database-access-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; padding-top: 14px; }
+.database-access-user { display: grid; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: 'check avatar name' 'check avatar status'; align-items: center; column-gap: 9px; row-gap: 2px; min-height: 60px; padding: 9px 11px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-control); cursor: pointer; }
+.database-access-user:hover { background: var(--color-control-hover); }
+.database-access-user--granted { border-color: var(--accent); background: var(--accent-soft); }
+.database-access-user input { grid-area: check; margin: 0; accent-color: var(--accent); }
+.database-access-user__avatar { grid-area: avatar; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--color-surface); color: var(--accent); font-size: var(--text-xs); font-weight: 700; }
+.database-access-user__name { grid-area: name; overflow: hidden; color: var(--color-text); font-size: var(--text-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.database-access-user__status { grid-area: status; color: var(--color-text-muted); font-size: var(--text-xs); }
+.database-access-user--granted .database-access-user__status { color: var(--color-success); }
+
+@media (max-width: 680px) {
+  .database-access-card__header { flex-direction: column; }
+  .database-access-card__summary { align-items: flex-start; }
+  .database-access-card__actions { justify-content: flex-start; }
+  .database-access-card__count { text-align: left; }
+}

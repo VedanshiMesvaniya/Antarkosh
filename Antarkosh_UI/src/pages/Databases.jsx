@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import DatabaseAccessCard from '../components/DatabaseAccessCard.jsx'
 import CurrentDatabaseCard from '../components/CurrentDatabaseCard.jsx'
 import DatabaseConnectionCard from '../components/DatabaseConnectionCard.jsx'
 import { getMyDatabase, listAdminDatabases, setMyDatabase } from '../services/api.js'
@@ -65,7 +66,7 @@ export default function Databases() {
   const switchTo = async (id) => {
     setShownId(id)
     setForm(null)
-    const db = databases.find((d) => d.id === id)
+    const db = id === MAIN_DB ? { id: MAIN_DB, name: 'Default database', enabled: true } : databases.find((d) => d.id === id)
     if (!db || !db.enabled || id === currentId) return
     setBusy(true)
     try {
@@ -88,16 +89,19 @@ export default function Databases() {
       </div>
 
       {shown ? (
-        <CurrentDatabaseCard
-          db={shown}
-          databases={databases}
-          busy={busy}
-          syncing={syncing}
-          onSwitch={switchTo}
-          onAdd={() => setForm('add')}
-          onEdit={() => setForm('edit')}
-          onSync={sync}
-        />
+        <>
+          <CurrentDatabaseCard
+            db={shown}
+            databases={databases}
+            busy={busy}
+            syncing={syncing}
+            onSwitch={switchTo}
+            onAdd={() => setForm('add')}
+            onEdit={() => setForm('edit')}
+            onSync={sync}
+          />
+          <DatabaseAccessCard key={shown.id} database={shown} />
+        </>
       ) : null}
 
       {showForm ? (

@@ -203,12 +203,18 @@ async def test_chat_isolation_between_users(clean_state):
         )
         assert res_del.status_code == 403
 
-        # 8. Admin lists chats -> can see all chats
+        # 8. Admin is still a separate chat owner and cannot read user chats.
         res_admin_list = await client.get("/api/chats", headers={"X-User-Id": "admin"})
         assert res_admin_list.status_code == 200
         admin_chats = res_admin_list.json()
-        assert any(c["id"] == mihir_chat_id for c in admin_chats)
-        assert any(c["id"] == rahul_chat_id for c in admin_chats)
+        assert not any(c["id"] == mihir_chat_id for c in admin_chats)
+        assert not any(c["id"] == rahul_chat_id for c in admin_chats)
+
+        res_admin_read = await client.get(
+            f"/api/chats/{mihir_chat_id}/messages",
+            headers={"X-User-Id": "admin"},
+        )
+        assert res_admin_read.status_code == 403
 
 
 # ---------------------------------------------------------------------------

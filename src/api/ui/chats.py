@@ -32,8 +32,8 @@ router = APIRouter()
 
 
 def _check_chat_access(chat_id: str, user_id: str | None) -> None:
-    """Ensure current user owns this chat (admin may open any chat)."""
-    if user_id in ("admin", "*", "all"):
+    """Ensure current user owns this chat; chat content is never role-shared."""
+    if user_id in ("*", "all"):
         return
     if not user_id or user_id == "anonymous":
         raise HTTPException(status_code=401, detail="Please login.")

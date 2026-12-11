@@ -344,6 +344,8 @@ def test_a_request_uses_its_named_database_then_the_users_own_then_the_default(e
     _owned_active_db(env, "pm_db", "pm")
     active_db.set_active_db("vedanshi", "qts_ais")
     assert resolve_target_db(None, "rahul") == "erp_main"  # nothing chosen: unchanged behaviour
+    registry.update_database_access("qts_ais", ["rahul"])
+    assert resolve_target_db(None, "rahul") == "qts_ais"  # one explicit database grant is automatic
     assert resolve_target_db(None, "vedanshi") == "qts_ais"  # their own current database
     assert resolve_target_db("pm_db", "pm") == "pm_db"  # a named database wins over the current one
     active_db.set_active_db("pm", "pm_db")
@@ -370,6 +372,20 @@ def test_a_database_that_is_no_longer_available_is_reported_not_swapped_for_anot
     with pytest.raises(HTTPException) as inactive:
         resolve_target_db(None, "rahul")
     assert inactive.value.status_code == 409 and "not active" in inactive.value.detail
+
+
+def test_regular_user_with_several_explicit_database_grants_is_not_routed_by_guess(env: Path):
+    from fastapi import HTTPException
+
+    _owned_active_db(env, "qts_ais", "vedanshi")
+    _owned_active_db(env, "pm_db", "pm")
+    registry.update_database_access("qts_ais", ["rahul"])
+    registry.update_database_access("pm_db", ["rahul"])
+
+    with pytest.raises(HTTPException) as ambiguous:
+        resolve_target_db(None, "rahul")
+    assert ambiguous.value.status_code == 409
+    assert "one default database" in ambiguous.value.detail
 
 
 class _Pipe:
