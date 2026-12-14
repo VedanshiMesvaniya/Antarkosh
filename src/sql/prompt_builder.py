@@ -1204,6 +1204,7 @@ IMPORTANT: Output ONLY the final SQL query in a ```sql ... ``` code block. Stric
 
 Rules:
 - Read-Only: SELECT statements only.
+- Stable list results: when returning detail/list rows and the user did not request an order, add an ORDER BY using stable projected business columns so repeated requests return the same displayed rows. Do not add an order to a single aggregate result.
 - Mixed / Multi-part queries: If the user question contains both document/system questions (e.g. OCR, RAG architecture, policies, tax rates, general docs) and database questions (e.g. products, machines, orders, stock, production), IGNORE the document/system questions and generate SQL ONLY for the database portion! Only respond with NO_SQL if NO part of the question relates to the database schema.
 - Dynamic Soft-Delete & Record Status:
   * Default Rule (Active Operational Data): Use only the exact table-specific soft-delete condition supplied below. If no condition is supplied for a table, do not invent a delete, active, status, enabled, or inactive filter.

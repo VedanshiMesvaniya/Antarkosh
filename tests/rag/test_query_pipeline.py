@@ -166,7 +166,7 @@ async def test_no_infra_error_keeps_normal_no_results_message(
 
 @pytest.mark.asyncio
 async def test_sql_outage_streaming_reports_unavailable(
-    mock_router, mock_store, mock_embeddings
+    mock_router, mock_store, mock_embeddings, monkeypatch
 ):
     from src.pipeline.query import _SQL_UNAVAILABLE_MSG
 
@@ -177,11 +177,15 @@ async def test_sql_outage_streaming_reports_unavailable(
     pipeline._sql_retriever = AsyncMock()
     pipeline._sql_retriever.retrieve = AsyncMock(return_value=[])
     pipeline._sql_retriever.last_infra_error = "All providers exhausted for task 'reasoning'"
+    # The streamed path is deliberately user-scoped. Keep this unit test
+    # independent of the optional external metadata/Qdrant service.
+    monkeypatch.setattr("src.rag.ingestion_registry.IngestionRegistry.get_active", lambda _self: [])
 
-    chunks = [c async for c in pipeline.query_stream("total revenue in 2025")]
+    chunks = [c async for c in pipeline.query_stream("total revenue in 2025", filters={"user_id": "rahul"})]
     final = chunks[-1]
     assert final.reasoning_task == "sql_unavailable"
     assert final.answer == _SQL_UNAVAILABLE_MSG
+    pipeline._sql_retriever.retrieve.assert_awaited_once_with("total revenue in 2025", user_id="rahul")
 
 
 @pytest.mark.asyncio

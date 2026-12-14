@@ -658,11 +658,12 @@ class QueryPipeline:
         )
         validate_db_id(target_db_id)
         sql_retriever = self._get_sql_retriever(target_db_id)
+        user_id = filters.get("user_id") if filters else None
 
         doc_subquery = search_query
         if effective_mode == "sql":
             yield _think("Understanding the question", "querying live database")
-            sql_chunks = await sql_retriever.retrieve(search_query)
+            sql_chunks = await sql_retriever.retrieve(search_query, user_id=user_id)
             vector_chunks = []
             sql_infra_error = sql_retriever.last_infra_error
             if sql_chunks:
@@ -710,7 +711,7 @@ class QueryPipeline:
             if sql_subquery != search_query or doc_subquery != search_query:
                 logger.info("Decomposed hybrid query into SQL: '%s' | DOC: '%s'", sql_subquery, doc_subquery)
 
-            sql_task = asyncio.create_task(sql_retriever.retrieve(sql_subquery))
+            sql_task = asyncio.create_task(sql_retriever.retrieve(sql_subquery, user_id=user_id))
 
             vector_chunks = await self._retriever.retrieve(
                 doc_subquery,

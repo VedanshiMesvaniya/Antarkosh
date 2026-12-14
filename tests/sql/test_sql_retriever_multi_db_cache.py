@@ -11,7 +11,7 @@ from src.models.schemas import Chunk, ChunkType, QueryResult, RetrievedChunk
 from src.sql.query_classifier import QueryType
 from src.sql.safety.column_registry import ColumnRegistry
 from src.sql.semantic_cache import SemanticCache, get_semantic_cache
-from src.sql.pipeline import SQLRetriever
+from src.sql.pipeline import SQLRetriever, normalize_question_for_result_cache
 
 
 @pytest.fixture(autouse=True)
@@ -60,6 +60,13 @@ def test_retrievers_with_different_db_ids_do_not_share_result_cache():
     cached_erp = SQLRetriever._result_cache.get((retriever_erp.db_id, question.lower()))
     assert cached_erp is not None
     assert cached_erp[1][0].chunk.content == "ERP Order Result"
+
+
+def test_result_cache_key_ignores_wrapping_smart_quotes_only():
+    plain = "Show quality notifications by plant, customer, part, and commodity"
+    quoted = "“Show quality notifications by plant, customer, part, and commodity"
+    assert normalize_question_for_result_cache(plain) == normalize_question_for_result_cache(quoted)
+    assert normalize_question_for_result_cache("show notifications for Ford") != normalize_question_for_result_cache("show notifications for GM")
 
 
 def test_schema_cache_and_column_registry_isolated_by_db_id():

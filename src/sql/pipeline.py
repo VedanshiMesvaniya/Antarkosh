@@ -66,6 +66,17 @@ _MAX_RESULT_CACHE_ENTRIES = 256
 MAX_RESULT_CACHE_ENTRIES = _MAX_RESULT_CACHE_ENTRIES
 
 
+def normalize_question_for_result_cache(question: str) -> str:
+    """Make harmless copy/paste punctuation differences share one DB result.
+
+    This is intentionally conservative: it removes only leading/trailing quote
+    marks and normalizes whitespace/case. It does not rewrite names, filters,
+    or any words that could change the requested data.
+    """
+    normalized = " ".join((question or "").split()).casefold()
+    return normalized.strip(" \t\r\n\"'“”‘’`")
+
+
 def _check_feature_enabled(flag: str) -> bool:
     """Check feature flag."""
     return is_feature_enabled(flag)
@@ -167,7 +178,11 @@ class SQLRetriever:
         self.last_confidence_score = None
         self.last_confidence_breakdown = None
         self.last_sql_payload = None
-        cache_key = (self.db_id, query.strip().lower())
+        # Result rows are safe to share between users only inside the same
+        # database.  This lets an admin and an explicitly authorised user get
+        # the identical fresh result for the same question while preserving
+        # database isolation.
+        cache_key = (self.db_id, normalize_question_for_result_cache(query))
         now = time.monotonic()
 
         cached = SQLRetriever._result_cache.get(cache_key)
