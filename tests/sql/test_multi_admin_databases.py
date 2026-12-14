@@ -339,13 +339,21 @@ def _owned_active_db(env: Path, db_id: str, owner: str) -> None:
     activate_after_sync(db_id, owner)
 
 
-def test_a_request_uses_its_named_database_then_the_users_own_then_the_default(env: Path):
+def test_a_request_uses_admin_selection_and_an_explicit_user_assignment(env: Path):
+    from fastapi import HTTPException
+
     _owned_active_db(env, "qts_ais", "vedanshi")
     _owned_active_db(env, "pm_db", "pm")
     active_db.set_active_db("vedanshi", "qts_ais")
-    assert resolve_target_db(None, "rahul") == "erp_main"  # nothing chosen: unchanged behaviour
+    with pytest.raises(HTTPException) as unassigned:
+        resolve_target_db(None, "rahul")
+    assert unassigned.value.status_code == 403
+    assert "No database has been assigned" in unassigned.value.detail
     registry.update_database_access("qts_ais", ["rahul"])
     assert resolve_target_db(None, "rahul") == "qts_ais"  # one explicit database grant is automatic
+    with pytest.raises(HTTPException) as user_choice:
+        resolve_target_db("qts_ais", "rahul")
+    assert user_choice.value.status_code == 403
     assert resolve_target_db(None, "vedanshi") == "qts_ais"  # their own current database
     assert resolve_target_db("pm_db", "pm") == "pm_db"  # a named database wins over the current one
     active_db.set_active_db("pm", "pm_db")
@@ -360,10 +368,10 @@ def test_a_database_that_is_no_longer_available_is_reported_not_swapped_for_anot
     active_db.set_active_db("priya", "qts_ais")  # priya was not given access
     with pytest.raises(HTTPException) as denied:
         resolve_target_db(None, "priya")
-    assert denied.value.status_code == 409 and "qts_ais" in denied.value.detail
+    assert denied.value.status_code == 403 and "No database has been assigned" in denied.value.detail
     with pytest.raises(HTTPException) as explicit:
         resolve_target_db("qts_ais", "priya")
-    assert explicit.value.status_code == 403 and explicit.value.detail == "Access denied to this database"
+    assert explicit.value.status_code == 403 and explicit.value.detail == "Database selection is managed by an administrator."
 
     meta = _meta(env, "qts_ais")
     meta["enabled"] = False
@@ -415,7 +423,8 @@ async def test_two_users_asking_at_the_same_time_are_each_answered_from_their_ow
             c.post("/api/query", json={"question": "hi"}, headers=PM),
             c.post("/api/query", json={"question": "hi"}, headers=RAHUL),
         )
-    assert [r.json()["answer"] for r in (a, b, d)] == ["from qts_ais", "from pm_db", "from erp_main"]
+    assert [r.json()["answer"] for r in (a, b)] == ["from qts_ais", "from pm_db"]
+    assert d.status_code == 403
 
 
 @pytest.mark.asyncio
@@ -430,12 +439,12 @@ async def test_my_database_endpoints_only_offer_what_i_may_use(env: Path):
         inactive = await c.put("/api/me/database", json={"db_id": "pending_db"}, headers=VED)
         junk = await c.put("/api/me/database", json={"db_id": "Bad Name"}, headers=RAHUL)
         after = (await c.get("/api/me/database", headers=RAHUL)).json()
-        cleared = (await c.put("/api/me/database", json={"db_id": None}, headers=RAHUL)).json()
+        cleared = await c.put("/api/me/database", json={"db_id": None}, headers=RAHUL)
         priya_view = (await c.get("/api/me/database", headers=PRIYA)).json()
-    assert [o["id"] for o in mine["options"]] == ["qts_ais"] and mine["effective"] == "erp_main"
-    assert chosen.status_code == 200 and after["active"] == "qts_ais" and after["effective"] == "qts_ais"
-    assert (denied.status_code, inactive.status_code, junk.status_code) == (403, 409, 400)
-    assert cleared == {"active": None, "effective": "erp_main"} and priya_view["options"] == []
+    assert mine == {"active": None, "effective": None, "default": None, "options": []}
+    assert chosen.status_code == 403 and after == mine
+    assert (denied.status_code, inactive.status_code, junk.status_code) == (403, 409, 403)
+    assert cleared.status_code == 403 and priya_view == mine
 
 
 @pytest.mark.asyncio

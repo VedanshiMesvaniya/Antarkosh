@@ -1,7 +1,8 @@
-"""Each user's current database: read it, choose it, or go back to the default.
+"""Each administrator's current database selection.
 
-A choice belongs to the logged-in user alone, so two people (or two clients) using the app at the
-same time never change each other's database.
+An administrator's choice belongs to that administrator alone, so two admins using the app at the
+same time never change each other's database. Regular users are routed only to a database explicitly
+assigned by an administrator and cannot select a connection themselves.
 
 Origin: new (no previous file)
 """
@@ -14,7 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from src.api.auth import get_current_user
+from src.api.auth import get_current_user, is_admin_user
 from src.core import active_db
 from src.sql.knowledge.loaders import DEFAULT_DB_ID, validate_db_id
 
@@ -28,8 +29,15 @@ class ActiveDatabasePayload(BaseModel):
 
 @router.get("/me/database")
 async def get_my_database(current_user: str = Depends(get_current_user)) -> dict[str, Any]:
-    """The database this user's questions are answered from, plus the ones they may choose."""
+    """The administrator's selected database and available choices.
+
+    Do not disclose connection choices to regular users: their single assigned
+    workspace is resolved server-side for each request.
+    """
     from src.sql.registry import can_access_database, is_database_active, list_databases
+
+    if not is_admin_user(current_user):
+        return {"active": None, "effective": None, "default": None, "options": []}
 
     selected = active_db.get_active_db(current_user)
     options = [
@@ -47,8 +55,11 @@ async def set_my_database(
     body: ActiveDatabasePayload,
     current_user: str = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Choose the database for this user only. Empty goes back to the default database."""
+    """Choose the database for this administrator only."""
     from src.sql.registry import can_access_database, is_database_active
+
+    if not is_admin_user(current_user):
+        raise HTTPException(status_code=403, detail="Database selection is managed by an administrator.")
 
     target = (body.db_id or "").strip()
     if not target or target == DEFAULT_DB_ID:

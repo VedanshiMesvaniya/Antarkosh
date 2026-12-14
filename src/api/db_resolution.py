@@ -1,10 +1,10 @@
 """Which database a question is answered from, decided by the server for every request.
 
-Order: the database id the request names, else the user's own current database. For a regular user
-with no selection, one active non-default database that an administrator shared with them is used
-automatically. All other cases use the default database. Access and "is it active" are checked the
-same way for every source. A user whose chosen database is no longer available is told so; the
-server never guesses between several shared databases.
+Order: an administrator's requested database id, else the administrator's own current database.
+Regular users never choose a connection: when exactly one active non-default database is explicitly
+shared with them, it is used automatically. A regular user with no such assignment is denied instead
+of being silently routed to the default database. Access and "is it active" are checked the same way
+for every source.
 
 Origin: new (no previous file)
 """
@@ -21,14 +21,23 @@ def resolve_target_db(requested: str | None, user: str) -> str:
     from src.api.auth import is_admin_user
     from src.sql.registry import can_access_database, is_database_active, list_databases
 
+    admin = is_admin_user(user)
     explicit = requested is not None
-    chosen = requested if explicit else get_active_db(user)
+    # A regular user's database is an administrator-assigned workspace, not a
+    # client-controlled setting.  Ignoring the old per-user active-db value is
+    # important for accounts that used the selector before it was removed.
+    if explicit and not admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Database selection is managed by an administrator.",
+        )
+    chosen = requested if explicit else (get_active_db(user) if admin else None)
     if chosen is None:
         # Regular users do not manage or choose database connections. When an
         # administrator has shared exactly one ready database, that grant is
         # the unambiguous routing instruction for this user.
-        if not is_admin_user(user):
-            shared = [
+        if not admin:
+            assigned = [
                 str(db.get("id"))
                 for db in list_databases()
                 if db.get("id") != DEFAULT_DB_ID
@@ -37,15 +46,24 @@ def resolve_target_db(requested: str | None, user: str) -> str:
                 # Auto-routing is deliberately limited to explicit grants.
                 and user in (db.get("allowed_users") or [])
                 and can_access_database(str(db.get("id") or ""), user)
-                and is_database_active(str(db.get("id") or ""))
             ]
-            if len(shared) == 1:
-                return shared[0]
-            if len(shared) > 1:
+            if len(assigned) > 1:
                 raise HTTPException(
                     status_code=409,
                     detail="More than one database is shared with your account. Ask an administrator to assign one default database.",
                 )
+            if len(assigned) == 1:
+                target = assigned[0]
+                if not is_database_active(target):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Your assigned database is not active yet. An admin must sync its schema first.",
+                    )
+                return target
+            raise HTTPException(
+                status_code=403,
+                detail="No database has been assigned to your account. Ask an administrator for access.",
+            )
         return DEFAULT_DB_ID
 
     try:
