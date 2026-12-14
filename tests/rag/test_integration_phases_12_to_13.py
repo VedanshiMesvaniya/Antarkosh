@@ -221,11 +221,11 @@ async def test_4_provider_routing_circuit_breaker_interaction():
         "nvidia_nim": nim_prov,
     }
 
-    # Trip circuit breaker on Gemini
-    cb.record_failure("gemini", Exception("429 Too Many Requests"))
-    cb.record_failure("gemini", Exception("429 Too Many Requests"))
-    cb.record_failure("gemini", Exception("429 Too Many Requests"))
-    assert cb.is_open("gemini")
+    # Trip circuit breaker on Groq (preferred provider for SQL reasoning)
+    cb.record_failure("groq", Exception("429 Too Many Requests"))
+    cb.record_failure("groq", Exception("429 Too Many Requests"))
+    cb.record_failure("groq", Exception("429 Too Many Requests"))
+    assert cb.is_open("groq")
 
     budget_ctrl = QueryBudgetController(query_id="test-routing-cb", max_llm_calls=4)
     set_current_budget_controller(budget_ctrl)
@@ -243,10 +243,10 @@ async def test_4_provider_routing_circuit_breaker_interaction():
             messages=[{"role": "user", "content": "Generate SQL"}],
         )
 
-        # Gemini was skipped because CB is open; routed to next available (NIM/Groq)
-        assert gemini_prov.calls == 0
-        assert (nim_prov.calls == 1 or groq_prov.calls == 1)
-        assert response in ("nim sql", "groq sql")
+        # Groq was skipped because CB is open; routed to next available (Gemini 3.6 Flash / NIM)
+        assert groq_prov.calls == 0
+        assert (gemini_prov.calls == 1 or nim_prov.calls == 1)
+        assert response in ("gemini sql", "nim sql")
 
         # Budget controller tracked call
         assert budget_ctrl.llm_calls == 1
@@ -256,7 +256,7 @@ async def test_4_provider_routing_circuit_breaker_interaction():
         assert len(success_events) > 0
         last_event = success_events[-1]
         assert last_event["extra"]["fell_back"] is True
-        assert last_event["extra"]["preferred_provider"] == "gemini"
+        assert last_event["extra"]["preferred_provider"] == "groq"
 
 
 @pytest.mark.asyncio

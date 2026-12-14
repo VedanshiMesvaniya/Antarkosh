@@ -102,33 +102,33 @@ async def test_2_task_aware_routing_and_circuit_breaker_fallback():
     cb = get_shared_circuit_breaker()
     cb.reset_all()
 
-    # Configure reasoning to prefer Gemini -> Groq
+    # Configure reasoning with Groq primary -> Gemini 3.6 Flash fallback
     routes = {
         "reasoning": TaskRoute(
             options=[
-                ProviderOption("gemini", "gemini-2.0-flash", 1),
-                ProviderOption("groq", "llama-3.3-70b-versatile", 2),
+                ProviderOption("groq", "qwen/qwen3.8-27b", 1),
+                ProviderOption("gemini", "gemini-3.6-flash", 2),
             ],
         ),
     }
 
     mock_gemini = AsyncMock()
     mock_gemini.is_available = True
-    mock_gemini.chat = AsyncMock(return_value="gemini sql")
+    mock_gemini.chat = AsyncMock(return_value="SELECT * FROM sales")
 
     mock_groq = AsyncMock()
     mock_groq.is_available = True
-    mock_groq.chat = AsyncMock(return_value="SELECT * FROM sales")
+    mock_groq.chat = AsyncMock(return_value="groq sql")
 
     providers = {"gemini": mock_gemini, "groq": mock_groq}
     router = ProviderRouter(routes=routes)
     router._providers = providers
 
-    # Trip Gemini circuit breaker with 3 consecutive 429 errors
-    cb.record_failure("gemini", Exception("429 Rate limit reached"))
-    cb.record_failure("gemini", Exception("429 Rate limit reached"))
-    cb.record_failure("gemini", Exception("429 Rate limit reached"))
-    assert cb.is_open("gemini") is True
+    # Trip Groq circuit breaker with 3 consecutive 429 errors
+    cb.record_failure("groq", Exception("429 Rate limit reached"))
+    cb.record_failure("groq", Exception("429 Rate limit reached"))
+    cb.record_failure("groq", Exception("429 Rate limit reached"))
+    assert cb.is_open("groq") is True
 
     telemetry_logs = []
 
@@ -146,16 +146,16 @@ async def test_2_task_aware_routing_and_circuit_breaker_fallback():
 
         assert res == "SELECT * FROM sales"
 
-        # Assert: Gemini was skipped locally (0 network calls to Gemini); routed to Groq
-        assert mock_gemini.chat.call_count == 0
-        assert mock_groq.chat.call_count == 1
+        # Assert: Groq was skipped locally (0 network calls to Groq); fell back to Gemini
+        assert mock_groq.chat.call_count == 0
+        assert mock_gemini.chat.call_count == 1
 
-        # Assert: Telemetry logs fell_back=True, task_hint='reasoning', preferred='gemini'
+        # Assert: Telemetry logs fell_back=True, task_hint='reasoning', preferred='groq'
         assert len(telemetry_logs) >= 1
         last_kwargs = telemetry_logs[-1][1]
         assert last_kwargs["extra"]["task_hint"] == "reasoning"
-        assert last_kwargs["extra"]["preferred_provider"] == "gemini"
-        assert last_kwargs["extra"]["actual_provider_used"] == "groq"
+        assert last_kwargs["extra"]["preferred_provider"] == "groq"
+        assert last_kwargs["extra"]["actual_provider_used"] == "gemini"
         assert last_kwargs["extra"]["fell_back"] is True
 
 

@@ -28,12 +28,18 @@ class _CapturingHTTP:
     def __init__(self, payload):
         self._payload = payload
         self.last_body = None
+        self.last_url = None
+        self.last_headers = None
 
     async def post(self, url, json=None, headers=None):
+        self.last_url = url
+        self.last_headers = headers
         self.last_body = json
         return _FakeResponse(self._payload)
 
     def stream(self, method, url, json=None, headers=None):
+        self.last_url = url
+        self.last_headers = headers
         self.last_body = json
         payload = self._payload
 
@@ -99,3 +105,41 @@ async def test_chat_stream_disables_thinking():
     assert "".join(parts) == "A complete answer."
     cfg = provider._http.last_body["generationConfig"]
     assert cfg["thinkingConfig"]["thinkingBudget"] == 0
+
+
+@pytest.mark.asyncio
+async def test_gemini_36_flash_uses_thinking_level_minimal_in_chat_stream_and_vision():
+    provider = _make_provider(_ANSWER_PAYLOAD)
+
+    text = await provider.chat(
+        [{"role": "user", "content": "SELECT 1"}],
+        model="gemini-3.6-flash",
+        max_tokens=64,
+    )
+    assert text == "A complete answer."
+    chat_cfg = provider._http.last_body["generationConfig"]
+    assert chat_cfg["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    assert "thinkingBudget" not in chat_cfg["thinkingConfig"]
+
+    stream_parts = []
+    async for chunk in provider.chat_stream(
+        [{"role": "user", "content": "SELECT 1"}],
+        model="gemini-3.6-flash",
+        max_tokens=64,
+    ):
+        stream_parts.append(chunk)
+    assert "".join(stream_parts) == "A complete answer."
+    stream_cfg = provider._http.last_body["generationConfig"]
+    assert stream_cfg["thinkingConfig"] == {"thinkingLevel": "minimal"}
+
+    vis_text = await provider.vision(
+        b"\x89PNG\r\n\x1a\n",
+        "Describe image",
+        model="gemini-3.6-flash",
+        max_tokens=64,
+    )
+    assert vis_text == "A complete answer."
+    vis_cfg = provider._http.last_body["generationConfig"]
+    assert vis_cfg["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    assert "key=" not in (provider._http.last_url or "")
+    assert provider._http.last_headers == {"x-goog-api-key": "fake-key"}

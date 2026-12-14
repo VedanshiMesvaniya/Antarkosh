@@ -29,7 +29,7 @@ class ProviderLimits:
 DEFAULT_LIMITS: dict[str, ProviderLimits] = {
     "gemini": ProviderLimits(rpm=15, rpd=1500, tpm=1000000, tpd=5000000),
     "nvidia_nim": ProviderLimits(rpm=30, rpd=5000, tpm=300000, tpd=5000000),
-    "groq": ProviderLimits(rpm=30, rpd=14400, tpm=6000, tpd=200000),
+    "groq": ProviderLimits(rpm=30, rpd=2000, tpm=16000, tpd=500000),
     "openrouter": ProviderLimits(rpm=15, rpd=200, tpm=20000, tpd=500000),
     # Local server: no quota. Effectively unlimited so it never trips the limiter.
     "local": ProviderLimits(rpm=100_000, rpd=100_000_000, tpm=10**12, tpd=10**13),
@@ -179,6 +179,12 @@ class RateLimiter:
             provider,
             retry_after,
         )
+
+    def clear_backoff(self, provider: str) -> None:
+        """Clear active backoff once a call succeeds so recovered providers stay active."""
+        state = self._states.get(provider)
+        if state is not None and state.backoff_until > 0.0:
+            state.backoff_until = 0.0
 
     def get_stats(self) -> dict[str, dict[str, int | float]]:
         """Return current usage stats for all providers."""

@@ -255,11 +255,87 @@ def test_openrouter_is_injected_for_sql_generation_when_pinned(monkeypatch):
         assert len(options) > 1, f"{task}: the normal chain must remain as fallback"
 
 
-def test_default_chains_are_gemini_first_for_large_thinking_and_openrouter_first_for_everyday_tasks():
+def test_default_chains_are_groq_first_for_sql_gemini_for_synthesis_and_openrouter_for_everyday_tasks():
     router = ProviderRouter(preferred_provider="auto")
-    for task, first in (("reasoning", "gemini"), ("repair", "gemini"), ("synthesis", "gemini"), ("semantic_classification", "openrouter"), ("general_qa", "openrouter")):
+    for task, first in (("reasoning", "groq"), ("repair", "groq"), ("synthesis", "gemini"), ("semantic_classification", "openrouter"), ("general_qa", "openrouter")):
         options = sorted(router._get_route(task).options, key=lambda o: o.priority)
         assert options and options[0].provider_name == first, task
+    for sql_task in ("reasoning", "repair"):
+        options = sorted(router._get_route(sql_task).options, key=lambda o: o.priority)
+        assert (options[0].provider_name, options[0].model) == ("groq", "qwen/qwen3.8-27b")
+        assert (options[1].provider_name, options[1].model) == ("gemini", "gemini-3.6-flash")
+
+
+@pytest.mark.asyncio
+async def test_same_provider_model_429_tries_sibling_model_without_backoff():
+    """Upstream model-level 429 on model-1 must not lock out model-2 on the same provider."""
+    rl = RateLimiter(limits={"openrouter": ProviderLimits(rpm=100, rpd=1000)})
+
+    class _SiblingModelProvider:
+        name = "openrouter"
+        is_available = True
+
+        def __init__(self):
+            self.models_called = []
+
+        async def chat(self, messages, *, model, temperature=0.0, max_tokens=4096, response_format=None, usage=None):
+            await rl.acquire("openrouter")
+            self.models_called.append(model)
+            if model == "throttled-model":
+                raise _Err429()
+            return "ok-from-sibling"
+
+    prov = _SiblingModelProvider()
+    router = ProviderRouter(preferred_provider="auto")
+    router._rate_limiter = rl
+    router._providers = {"openrouter": prov}
+    router._routes = {
+        "general_qa": TaskRoute([
+            ProviderOption("openrouter", "throttled-model", 1),
+            ProviderOption("openrouter", "healthy-model", 2),
+        ])
+    }
+
+    res = await router.chat("general_qa", messages=[{"role": "user", "content": "hi"}])
+    assert res == "ok-from-sibling"
+    assert prov.models_called == ["throttled-model", "healthy-model"]
+    assert rl.seconds_until_available("openrouter") == 0.0
+    assert get_shared_circuit_breaker().is_open("openrouter") is False
+
+
+@pytest.mark.asyncio
+async def test_payload_too_large_413_falls_back_without_sleeping_provider():
+    """An oversized single SQL prompt (413) falls back cleanly without tripping Groq's breaker."""
+    class _Err413(Exception):
+        status_code = 413
+
+    class _PromptSizeProvider:
+        is_available = True
+
+        def __init__(self, name, fail_413=False):
+            self.name = name
+            self.fail_413 = fail_413
+            self.calls = 0
+
+        async def chat(self, messages, *, model, temperature=0.0, max_tokens=4096, response_format=None, usage=None):
+            self.calls += 1
+            if self.fail_413:
+                raise _Err413("Request too large")
+            return f"ok:{model}"
+
+    cb = get_shared_circuit_breaker()
+    rl = RateLimiter()
+    groq_prov = _PromptSizeProvider("groq", fail_413=True)
+    gemini_prov = _PromptSizeProvider("gemini", fail_413=False)
+
+    router = ProviderRouter(preferred_provider="auto")
+    router._rate_limiter = rl
+    router._providers = {"groq": groq_prov, "gemini": gemini_prov}
+    for _ in range(4):
+        res = await router.chat("reasoning", messages=[{"role": "user", "content": "SELECT 1"}])
+        assert res == "ok:gemini-3.6-flash"
+    assert cb.is_open("groq") is False
+    assert rl.seconds_until_available("groq") == 0.0
 
 
 # ---------------------------------------------------------------------------

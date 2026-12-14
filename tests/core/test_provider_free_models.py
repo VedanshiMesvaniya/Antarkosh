@@ -12,12 +12,14 @@ from src.core.provider_client import DEFAULT_ROUTES, MIN_THINKING_MAX_TOKENS, ef
 
 CONFIG = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "providers.yaml").read_text(encoding="utf-8"))
 
-# Verified dead on 2026-11-05 (OpenRouter 404 / free window ended / renamed): none may come back by accident.
+# Verified dead on 2026-11-05 / 2026-12-14 (404/410 EOL / removed / replaced): none may come back by accident.
 DEAD = {
     "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwq-32b:free", "qwen/qwen3.6-plus-preview:free", "openai/gpt-oss-120b:free",
-    "meta-llama/llama-3.2-11b-vision-instruct:free", "qwen/qwen3.6-27b",
+    "meta-llama/llama-3.2-11b-vision-instruct:free", "meta/llama-3.2-11b-vision-instruct", "qwen/qwen3.6-27b",
+    "openai/gpt-oss-20b",
 }
 PROVIDERS = {"gemini", "groq", "nvidia_nim", "openrouter"}
+SQL_TASKS = {"reasoning", "repair"}
 
 
 def all_pairs():
@@ -53,14 +55,19 @@ def test_openrouter_models_are_free_variants_and_vision_tasks_have_a_vision_mode
             assert model.endswith(":free"), (task, model)
     for task in ("ocr_vision", "layout_analysis", "table_extraction", "chart_analysis", "image_understanding"):
         models = [p["model"] for p in CONFIG["tasks"][task]["providers"]]
-        assert "google/gemma-4-26b-a4b-it:free" in models and "meta/llama-3.2-11b-vision-instruct" in models, task
+        assert "nvidia/nemotron-3.5-super-vl:free" in models
+        assert "google/gemma-4-31b-it:free" in models
+        assert "google/gemma-4-26b-a4b-it:free" in models
+        assert "nvidia/nemotron-3.5-super-vl-120b-a12b" in models, task
 
 
-def test_everyday_tasks_go_openrouter_then_groq_then_nvidia_with_gemini_last():
+def test_everyday_tasks_go_openrouter_then_groq_gpt_oss_120b_then_nvidia_with_gemini_last():
     for task in ("semantic_classification", "general_qa", "extraction", "summarization", "fast_support", "chat_title", "classification", "micro_synthesis"):
-        order = [p["provider"] for p in CONFIG["tasks"][task]["providers"]]
-        firsts = list(dict.fromkeys(order))
+        chain = CONFIG["tasks"][task]["providers"]
+        firsts = list(dict.fromkeys(p["provider"] for p in chain))
         assert firsts == ["openrouter", "groq", "nvidia_nim", "gemini"], (task, firsts)
+        groq_models = [p["model"] for p in chain if p["provider"] == "groq"]
+        assert groq_models == ["openai/gpt-oss-120b"], (task, groq_models)
 
 
 def test_schema_sync_batches_use_their_own_chain_and_spare_the_interactive_free_quotas():
@@ -69,42 +76,67 @@ def test_schema_sync_batches_use_their_own_chain_and_spare_the_interactive_free_
     assert LLM_TASK == "schema_sync"
     order = list(dict.fromkeys(p["provider"] for p in CONFIG["tasks"]["schema_sync"]["providers"]))
     assert order[0] == "nvidia_nim" and order[-2:] == ["openrouter", "gemini"]
+    groq_models = [p["model"] for p in CONFIG["tasks"]["schema_sync"]["providers"] if p["provider"] == "groq"]
+    assert groq_models == ["openai/gpt-oss-120b"]
 
 
-def test_large_thinking_goes_gemini_first_with_other_providers_reasoning_models_as_backup():
-    for task in ("reasoning", "repair", "synthesis"):
+def test_qwen3_8_27b_is_exclusively_used_for_sql_tasks():
+    for task, provider, model, _ in all_pairs():
+        if model == "qwen/qwen3.8-27b":
+            assert task in SQL_TASKS and provider == "groq", (task, provider, model)
+    for task in SQL_TASKS:
+        models = [(p["provider"], p["model"]) for p in CONFIG["tasks"][task]["providers"]]
+        assert models[0] == ("groq", "qwen/qwen3.8-27b")
+    for task_name, route in DEFAULT_ROUTES.items():
+        for opt in route.options:
+            if opt.model == "qwen/qwen3.8-27b":
+                assert task_name in SQL_TASKS and opt.provider_name == "groq", (task_name, opt)
+
+
+def test_sql_tasks_use_groq_qwen_first_with_gemini_36_flash_fallback_and_synthesis_stays_gemini_first():
+    for task in ("reasoning", "repair"):
         chain = CONFIG["tasks"][task]["providers"]
-        assert chain[0]["provider"] == "gemini"
-        assert {p["provider"] for p in chain[1:]} >= {"nvidia_nim"} and len({p["provider"] for p in chain}) >= 3, task
+        assert (chain[0]["provider"], chain[0]["model"]) == ("groq", "qwen/qwen3.8-27b"), task
+        assert (chain[1]["provider"], chain[1]["model"]) == ("gemini", "gemini-3.6-flash"), task
+        assert {p["provider"] for p in chain[2:]} >= {"nvidia_nim", "openrouter"}, task
     assert "nvidia/nemotron-3-ultra-550b-a55b" in [p["model"] for p in CONFIG["tasks"]["reasoning"]["providers"]]
+
+    synth_chain = CONFIG["tasks"]["synthesis"]["providers"]
+    assert (synth_chain[0]["provider"], synth_chain[0]["model"]) == ("gemini", "gemini-3.1-flash-lite")
+    assert ("groq", "openai/gpt-oss-120b") in [(p["provider"], p["model"]) for p in synth_chain]
+
     routing = CONFIG["provider_routing"]
-    for task in ("reasoning", "repair", "synthesis"):
-        assert routing[task]["preferred"][0] == "gemini"
+    for task in ("reasoning", "repair"):
+        assert routing[task]["preferred"] == ["groq", "gemini"]
+    assert routing["synthesis"]["preferred"][0] == "gemini"
     assert routing["micro_synthesis"]["preferred"] == ["openrouter", "groq"]
 
 
-def test_every_gemini_model_is_one_this_clients_request_format_accepts():
-    """The client sends thinkingBudget:0 and temperature. Google's 3.5 Flash-Lite / 3.6 and newer need thinking_level and reject it
-    (HTTP 400, seen in production), so only 3.1 and older may be configured until the client learns the new format."""
-    import re
+def test_every_gemini_model_matches_clients_thinking_config_support():
+    """Gemini <= 3.1 sends thinkingBudget:0 while 3.5+ (including SQL fallback gemini-3.6-flash) sends thinkingLevel."""
+    from src.core.provider_client import GeminiProvider
 
     for task, provider, model, _ in all_pairs():
         if provider == "gemini":
-            major_minor = tuple(int(x) for x in re.match(r"gemini-(\d+)(?:\.(\d+))?", model).groups(default="0"))
-            assert major_minor <= (3, 1), (task, model)
+            cfg = GeminiProvider._thinking_config(model)
+            assert cfg is not None, (task, model)
+            if task in SQL_TASKS:
+                assert model == "gemini-3.6-flash" and "thinkingLevel" in cfg
+            else:
+                assert model == "gemini-3.1-flash-lite" and cfg == {"thinkingBudget": 0}
 
 
 def test_default_provider_is_auto_so_the_yaml_order_is_not_overridden():
     assert settings.default_provider == "auto"
 
 
-@pytest.mark.parametrize("model", ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "nvidia/nemotron-3-ultra-550b-a55b:free", "nvidia/nemotron-3.5-lightning-30b-a3b"])
+@pytest.mark.parametrize("model", ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "nvidia/nemotron-3-ultra-550b-a55b:free", "nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia/nemotron-3.5-super-vl-120b-a12b"])
 def test_a_reasoning_model_asked_for_a_short_answer_gets_room_to_think(model: str):
     assert effective_max_tokens(model, 120) == MIN_THINKING_MAX_TOKENS
     assert effective_max_tokens(model, 4096) == 4096  # a bigger request is never lowered
     assert effective_max_tokens(model, MIN_THINKING_MAX_TOKENS) == MIN_THINKING_MAX_TOKENS
 
 
-@pytest.mark.parametrize("model", ["meta/llama-3.2-11b-vision-instruct", "meta/llama-3.1-70b-instruct", "google/gemma-4-31b-it:free", "", "gemini-3.1-flash-lite"])
+@pytest.mark.parametrize("model", ["meta/llama-3.1-70b-instruct", "google/gemma-4-31b-it:free", "", "gemini-3.1-flash-lite"])
 def test_other_models_keep_exactly_the_budget_they_asked_for(model: str):
     assert effective_max_tokens(model, 10) == 10 and effective_max_tokens(model, 120) == 120

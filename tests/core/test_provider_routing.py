@@ -52,16 +52,16 @@ def test_task_routing_configuration_parsed():
     assert "synthesis" in rules
     assert "micro_synthesis" in rules
 
-    # Mirrors provider_routing in config/providers.yaml: Gemini first for the large-thinking tasks with other providers'
-    # reasoning models as backup; the tiny micro-synthesis task follows the everyday order (openrouter, groq, nvidia, gemini).
-    assert rules["reasoning"]["preferred"] == ["gemini", "nvidia_nim"]
-    assert rules["repair"]["preferred"] == ["gemini", "nvidia_nim"]
+    # Mirrors provider_routing in config/providers.yaml: Groq qwen3.8-27b first with Gemini 3.6 Flash fallback
+    # for SQL reasoning/repair; Gemini first for synthesis; everyday order for micro_synthesis.
+    assert rules["reasoning"]["preferred"] == ["groq", "gemini"]
+    assert rules["repair"]["preferred"] == ["groq", "gemini"]
     assert rules["micro_synthesis"]["preferred"] == ["openrouter", "groq"]
 
 
 @pytest.mark.asyncio
-async def test_reasoning_task_routes_to_preferred_gemini():
-    """Test 2: Reasoning task routes to high-TPM Gemini when provider_routing_v2_enabled is True."""
+async def test_reasoning_task_routes_to_preferred_groq():
+    """Test 2: Reasoning task routes to Groq qwen/qwen3.8-27b when provider_routing_v2_enabled is True."""
     gemini_prov = _DummyProvider("gemini", "gemini response")
     groq_prov = _DummyProvider("groq", "groq response")
     nim_prov = _DummyProvider("nvidia_nim", "nim response")
@@ -78,15 +78,15 @@ async def test_reasoning_task_routes_to_preferred_gemini():
     with patch("src.utils.feature_flags.is_feature_enabled", side_effect=lambda flag: flag == "provider_routing_v2_enabled"):
         result = await router.chat(task="reasoning", messages=[{"role": "user", "content": "SELECT 1"}])
 
-        assert result == "gemini response"
-        assert gemini_prov.calls == 1
-        assert groq_prov.calls == 0
-        assert router.last_used.startswith("gemini/")
+        assert result == "groq response"
+        assert groq_prov.calls == 1
+        assert gemini_prov.calls == 0
+        assert router.last_used == "groq/qwen/qwen3.8-27b"
 
 
 @pytest.mark.asyncio
-async def test_repair_task_routes_to_preferred_gemini():
-    """Test 3: Repair task routes to Gemini (first in provider_routing.repair) when v2 routing is on."""
+async def test_repair_task_routes_to_preferred_groq():
+    """Test 3: Repair task routes to Groq qwen/qwen3.8-27b when v2 routing is on."""
     gemini_prov = _DummyProvider("gemini", "gemini response")
     groq_prov = _DummyProvider("groq", "groq response")
     nim_prov = _DummyProvider("nvidia_nim", "nim response")
@@ -103,15 +103,15 @@ async def test_repair_task_routes_to_preferred_gemini():
     with patch("src.utils.feature_flags.is_feature_enabled", side_effect=lambda flag: flag == "provider_routing_v2_enabled"):
         result = await router.chat(task="repair", messages=[{"role": "user", "content": "Fix SQL"}])
 
-        assert result == "gemini response"
-        assert gemini_prov.calls == 1
-        assert groq_prov.calls == 0
-        assert router.last_used.startswith("gemini/")
+        assert result == "groq response"
+        assert groq_prov.calls == 1
+        assert gemini_prov.calls == 0
+        assert router.last_used == "groq/qwen/qwen3.8-27b"
 
 
 @pytest.mark.asyncio
 async def test_circuit_breaker_tripped_falls_back_gracefully():
-    """Test 4: Tripping preferred provider circuit breaker falls back to next viable provider."""
+    """Test 4: Tripping preferred Groq circuit breaker falls back to Gemini 3.6 Flash."""
     cb = get_shared_circuit_breaker()
 
     gemini_prov = _DummyProvider("gemini", "gemini response")
@@ -127,24 +127,25 @@ async def test_circuit_breaker_tripped_falls_back_gracefully():
     router = ProviderRouter()
     router._providers = providers
 
-    # Force trip circuit breaker on Gemini
-    cb.record_failure("gemini", Exception("429 rate limit"))
-    cb.record_failure("gemini", Exception("429 rate limit"))
-    cb.record_failure("gemini", Exception("429 rate limit"))
-    assert cb.is_open("gemini")
+    # Force trip circuit breaker on Groq
+    cb.record_failure("groq", Exception("429 rate limit"))
+    cb.record_failure("groq", Exception("429 rate limit"))
+    cb.record_failure("groq", Exception("429 rate limit"))
+    assert cb.is_open("groq")
 
     with patch("src.utils.feature_flags.is_feature_enabled", side_effect=lambda flag: flag == "provider_routing_v2_enabled"):
-        # Reasoning task preferred is gemini -> should fall back to nvidia_nim (or groq)
+        # Reasoning task preferred is groq -> should fall back to gemini (gemini-3.6-flash)
         result = await router.chat(task="reasoning", messages=[{"role": "user", "content": "SELECT 1"}])
 
-        assert gemini_prov.calls == 0
-        assert (nim_prov.calls == 1 or groq_prov.calls == 1)
-        assert result in ("nim response", "groq response")
+        assert groq_prov.calls == 0
+        assert gemini_prov.calls == 1
+        assert router.last_used == "gemini/gemini-3.6-flash"
+        assert result == "gemini response"
 
 
 @pytest.mark.asyncio
 async def test_feature_flag_disabled_uses_default_chain():
-    """Test 5: When provider_routing_v2_enabled is False, original default route priority is preserved."""
+    """Test 5: When provider_routing_v2_enabled is False, authored YAML priority (groq qwen3.8-27b first) applies."""
     gemini_prov = _DummyProvider("gemini", "gemini response")
     groq_prov = _DummyProvider("groq", "groq response")
     nim_prov = _DummyProvider("nvidia_nim", "nim response")
@@ -155,13 +156,12 @@ async def test_feature_flag_disabled_uses_default_chain():
         "nvidia_nim": nim_prov,
     }
 
-    # With v2 routing off, the authored chain in providers.yaml applies: gemini is priority 1
     router = ProviderRouter()
     router._providers = providers
 
     with patch("src.utils.feature_flags.is_feature_enabled", return_value=False):
         result = await router.chat(task="reasoning", messages=[{"role": "user", "content": "SELECT 1"}])
 
-        assert result == "gemini response"
-        assert gemini_prov.calls == 1
-        assert groq_prov.calls == 0
+        assert result == "groq response"
+        assert groq_prov.calls == 1
+        assert gemini_prov.calls == 0

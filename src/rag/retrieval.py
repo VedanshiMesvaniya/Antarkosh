@@ -459,7 +459,8 @@ Question: {query}"""
 
 Question: {query}"""
 
-        chat_task = "synthesis" if is_feature_enabled("provider_routing_v2_enabled") else (task or "synthesis")
+        # SQL-only reasoning route must stay reserved for SQL generation; document RAG uses synthesis.
+        chat_task = "synthesis" if (is_feature_enabled("provider_routing_v2_enabled") or task == "reasoning") else (task or "synthesis")
 
         # Generate — recent conversation turns go between the system prompt and
         # the grounded question so follow-ups stay coherent.
@@ -666,7 +667,8 @@ Question: {query}"""
 
 Question: {query}"""
 
-        chat_task = "synthesis" if is_feature_enabled("provider_routing_v2_enabled") else (task or "synthesis")
+        # SQL-only reasoning route must stay reserved for SQL generation; document RAG uses synthesis.
+        chat_task = "synthesis" if (is_feature_enabled("provider_routing_v2_enabled") or task == "reasoning") else (task or "synthesis")
 
         full_answer_parts = []
         async for chunk_text in self._router.chat_stream(

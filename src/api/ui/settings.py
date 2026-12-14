@@ -33,12 +33,12 @@ _PROVIDER_ORDER = ["openrouter", "gemini", "groq", "nvidia_nim"]
 
 _PROVIDER_METADATA = {
     "gemini": {
-        "model": "gemini-3.1-flash-lite",
-        "role": "General RAG & Vision",
+        "model": "gemini-3.6-flash / gemini-3.1-flash-lite",
+        "role": "SQL Fallback, RAG & Vision",
     },
     "groq": {
-        "model": "qwen3.8-27b",
-        "role": "Fast Reasoning & Repair",
+        "model": "qwen/qwen3.8-27b / gpt-oss-120b",
+        "role": "SQL Reasoning & Fast Tasks",
     },
     "nvidia_nim": {
         "model": "nemotron-3.5",

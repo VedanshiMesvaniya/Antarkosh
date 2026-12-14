@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, AsyncGenerator, Protocol, runtime_checkable
@@ -118,12 +119,12 @@ def _is_transient_failure(exc: Exception) -> bool:
         status = getattr(response, "status_code", None)
     low = str(exc).lower()
 
-    if status in (404, 410, 400, 401, 403):
+    if status in (404, 410, 400, 401, 403, 413):
         return False
     if any(marker in low for marker in _PERMANENT_ERROR_MARKERS):
         return False
     if status == 429 or "rate limit" in low or "too many requests" in low \
-            or "backoff" in low or "rpm limit" in low:
+            or "backoff" in low or "rpm limit" in low or "tpm limit" in low:
         return True
     # Unknown errors (5xx, timeouts): don't retry within the same call — avoid
     # amplifying an outage. They'll be retried naturally on the next request.
@@ -311,6 +312,16 @@ class OpenAICompatibleProvider:
             return self._get_client_for_key("")
         return self._get_client_for_key(self._api_keys[self._current_key_idx % len(self._api_keys)])
 
+    @staticmethod
+    def _is_key_quota_error(exc: Exception) -> bool:
+        """True when an OpenAI-compatible key hit a rate or token quota limit."""
+        low = str(exc).lower()
+        return _rate_limit_retry_after(exc) is not None or "rate limit" in low or "tpd" in low
+
+    def _rotate_key(self) -> None:
+        if len(self._api_keys) > 1:
+            self._current_key_idx = (self._current_key_idx + 1) % len(self._api_keys)
+
     async def chat(
         self,
         messages: list[dict[str, Any]],
@@ -335,28 +346,27 @@ class OpenAICompatibleProvider:
         num_keys = max(len(self._api_keys), 1)
         last_exc: Exception | None = None
 
-        for attempt in range(num_keys):
+        for _ in range(num_keys):
             client = self._get_client()
             try:
                 response = await client.chat.completions.create(**kwargs)
                 if usage is not None:
                     _apply_openai_usage(usage, getattr(response, "usage", None), provider=self._name, model=model)
                 # Proactive round-robin: advance to next key for the next call
-                if len(self._api_keys) > 1:
-                    self._current_key_idx = (self._current_key_idx + 1) % len(self._api_keys)
+                self._rotate_key()
                 text = response.choices[0].message.content or ""
                 if not text:
                     _log_empty_completion(self._name, model, response, max_tokens)
                 return text
             except Exception as e:
                 last_exc = e
-                # Check for rate-limit / token quota
-                if len(self._api_keys) > 1 and (_rate_limit_retry_after(e) is not None or "rate limit" in str(e).lower() or "tpd" in str(e).lower()):
+                if len(self._api_keys) > 1 and self._is_key_quota_error(e):
+                    next_idx = (self._current_key_idx + 1) % len(self._api_keys)
                     logger.warning(
                         "Key index %d for provider '%s' rate-limited (%s); rotating to key index %d",
-                        self._current_key_idx, self._name, e, (self._current_key_idx + 1) % len(self._api_keys),
+                        self._current_key_idx, self._name, e, next_idx,
                     )
-                    self._current_key_idx = (self._current_key_idx + 1) % len(self._api_keys)
+                    self._rotate_key()
                     continue
                 raise
 
@@ -374,9 +384,6 @@ class OpenAICompatibleProvider:
         usage: TokenUsage | None = None,
     ) -> AsyncGenerator[str, None]:
         await self._rate_limiter.acquire(self._name)
-        client = self._get_client()
-        if len(self._api_keys) > 1:
-            self._current_key_idx = (self._current_key_idx + 1) % len(self._api_keys)
         kwargs: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -388,23 +395,47 @@ class OpenAICompatibleProvider:
         # arrives in a final chunk whose `choices` list is empty.
         if usage is not None:
             kwargs["stream_options"] = {"include_usage": True}
-        response = await client.chat.completions.create(**kwargs)
-        # Explicitly close the stream in a finally so a client disconnect /
-        # stop-generation (which throws GeneratorExit in here) releases the HTTP
-        # connection back to the shared pool instead of leaking it until GC.
-        try:
-            async for chunk in response:
-                if chunk.choices and chunk.choices[0].delta.content:
-                    yield chunk.choices[0].delta.content
-                if usage is not None and getattr(chunk, "usage", None):
-                    _apply_openai_usage(usage, chunk.usage, provider=self._name, model=model)
-        finally:
-            close = getattr(response, "close", None)
-            if close is not None:
+
+        num_keys = max(len(self._api_keys), 1)
+        last_exc: Exception | None = None
+        for _ in range(num_keys):
+            client = self._get_client()
+            emitted = False
+            try:
+                response = await client.chat.completions.create(**kwargs)
+                self._rotate_key()
+                # Explicitly close the stream in a finally so a client disconnect /
+                # stop-generation (which throws GeneratorExit in here) releases the HTTP
+                # connection back to the shared pool instead of leaking it until GC.
                 try:
-                    await close()
-                except Exception:
-                    pass
+                    async for chunk in response:
+                        if chunk.choices and chunk.choices[0].delta.content:
+                            emitted = True
+                            yield chunk.choices[0].delta.content
+                        if usage is not None and getattr(chunk, "usage", None):
+                            _apply_openai_usage(usage, chunk.usage, provider=self._name, model=model)
+                finally:
+                    close = getattr(response, "close", None)
+                    if close is not None:
+                        try:
+                            await close()
+                        except Exception:
+                            pass
+                return
+            except Exception as e:
+                last_exc = e
+                if not emitted and len(self._api_keys) > 1 and self._is_key_quota_error(e):
+                    next_idx = (self._current_key_idx + 1) % len(self._api_keys)
+                    logger.warning(
+                        "Key index %d for provider '%s' stream rate-limited (%s); rotating to key index %d",
+                        self._current_key_idx, self._name, e, next_idx,
+                    )
+                    self._rotate_key()
+                    continue
+                raise
+
+        if last_exc is not None:
+            raise last_exc
 
     async def vision(
         self,
@@ -419,7 +450,6 @@ class OpenAICompatibleProvider:
         import base64
 
         await self._rate_limiter.acquire(self._name)
-        client = self._get_client()
         b64 = base64.b64encode(image_data).decode()
         messages = [
             {
@@ -433,13 +463,34 @@ class OpenAICompatibleProvider:
                 ],
             }
         ]
-        response = await client.chat.completions.create(
-            model=model,
-            messages=messages,
-            temperature=temperature,
-            max_tokens=effective_max_tokens(model, max_tokens),
-        )
-        return response.choices[0].message.content or ""
+        num_keys = max(len(self._api_keys), 1)
+        last_exc: Exception | None = None
+        for _ in range(num_keys):
+            client = self._get_client()
+            try:
+                response = await client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    temperature=temperature,
+                    max_tokens=effective_max_tokens(model, max_tokens),
+                )
+                self._rotate_key()
+                return response.choices[0].message.content or ""
+            except Exception as e:
+                last_exc = e
+                if len(self._api_keys) > 1 and self._is_key_quota_error(e):
+                    next_idx = (self._current_key_idx + 1) % len(self._api_keys)
+                    logger.warning(
+                        "Key index %d for provider '%s' vision rate-limited (%s); rotating to key index %d",
+                        self._current_key_idx, self._name, e, next_idx,
+                    )
+                    self._rotate_key()
+                    continue
+                raise
+
+        if last_exc is not None:
+            raise last_exc
+        return ""
 
 
 class GeminiProvider:
@@ -482,9 +533,57 @@ class GeminiProvider:
             return self._http
         global _shared_gemini_http
         if _shared_gemini_http is None or _shared_gemini_http.is_closed:
-            _shared_gemini_http = httpx.AsyncClient(timeout=120.0)
+            _shared_gemini_http = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0))
         self._http = _shared_gemini_http
         return _shared_gemini_http
+
+    @staticmethod
+    def _thinking_config(model: str) -> dict[str, Any] | None:
+        """Return model-appropriate thinkingConfig for Gemini models.
+
+        Gemini 2.5 and 3.0/3.1 disable thinking via ``thinkingBudget: 0`` so
+        reasoning tokens do not cut off visible output. Gemini 3.5 / 3.6+ and
+        newer deprecated ``thinkingBudget`` and require ``thinkingLevel``.
+        """
+        m = (model or "").lower()
+        match = re.search(r"gemini-(\d+)(?:\.(\d+))?", m)
+        if not match:
+            return None
+        major = int(match.group(1))
+        minor_raw = match.group(2)
+        if major == 2 and int(minor_raw or 0) >= 5:
+            return {"thinkingBudget": 0}
+        if major == 3 and minor_raw in ("0", "1"):
+            return {"thinkingBudget": 0}
+        if major >= 3:
+            return {"thinkingLevel": "minimal"}
+        return None
+
+    @classmethod
+    def _build_generation_config(
+        cls,
+        *,
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        response_format: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        # Floor the output budget so short callers (e.g. max_tokens=10) still get
+        # a usable answer without reasoning truncation.
+        config: dict[str, Any] = {
+            "temperature": temperature,
+            "maxOutputTokens": max(max_tokens, 1024),
+        }
+        thinking_cfg = cls._thinking_config(model)
+        if thinking_cfg is not None:
+            config["thinkingConfig"] = thinking_cfg
+        if response_format and response_format.get("type") == "json_object":
+            config["responseMimeType"] = "application/json"
+        return config
+
+    def _rotate_key(self) -> None:
+        if len(self._api_keys) > 1:
+            self._key_idx = (self._key_idx + 1) % len(self._api_keys)
 
     async def chat(
         self,
@@ -509,34 +608,24 @@ class GeminiProvider:
                 role = "user" if msg["role"] == "user" else "model"
                 contents.append({"role": role, "parts": [{"text": msg["content"]}]})
 
-        # Floor the output budget so short callers (e.g. max_tokens=10) still
-        # get a usable answer. Thinking is disabled below, so this budget is
-        # spent entirely on the visible response.
-        effective_max_tokens = max(max_tokens, 1024)
-
-        generation_config: dict[str, Any] = {
-            "temperature": temperature,
-            "maxOutputTokens": effective_max_tokens,
-        }
-        if "gemini-2.5" in model or "gemini-3" in model:
-            generation_config["thinkingConfig"] = {"thinkingBudget": 0}
-
         body: dict[str, Any] = {
             "contents": contents,
-            "generationConfig": generation_config,
+            "generationConfig": self._build_generation_config(
+                model=model,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                response_format=response_format,
+            ),
         }
         if system_instruction:
             body["systemInstruction"] = {"parts": [{"text": system_instruction}]}
-
-        if response_format and response_format.get("type") == "json_object":
-            body["generationConfig"]["responseMimeType"] = "application/json"
 
         num_keys = max(len(self._api_keys), 1)
         data: dict[str, Any] | None = None
         last_exc: Exception | None = None
         for _ in range(num_keys):
             key = self._api_key
-            url = f"{self.BASE_URL}/models/{model}:generateContent?key={key}"
+            url = f"{self.BASE_URL}/models/{model}:generateContent"
             headers = {"x-goog-api-key": key}
             try:
                 resp = await http.post(url, json=body, headers=headers)
@@ -549,13 +638,12 @@ class GeminiProvider:
                         "Gemini key index %d is rate-limited; rotating to key index %d",
                         self._key_idx % len(self._api_keys), (self._key_idx + 1) % len(self._api_keys),
                     )
-                    self._key_idx = (self._key_idx + 1) % len(self._api_keys)
+                    self._rotate_key()
                     last_exc = exc
                     continue
                 raise
             # Spread the load: the next call starts on the next key.
-            if len(self._api_keys) > 1:
-                self._key_idx = (self._key_idx + 1) % len(self._api_keys)
+            self._rotate_key()
             break
         if data is None:
             assert last_exc is not None
@@ -587,44 +675,59 @@ class GeminiProvider:
                 role = "user" if msg["role"] == "user" else "model"
                 contents.append({"role": role, "parts": [{"text": msg["content"]}]})
 
-        effective_max_tokens = max(max_tokens, 1024)
-
-        generation_config_stream: dict[str, Any] = {
-            "temperature": temperature,
-            "maxOutputTokens": effective_max_tokens,
-        }
-        if "gemini-2.5" in model or "gemini-3" in model:
-            generation_config_stream["thinkingConfig"] = {"thinkingBudget": 0}
-
         body: dict[str, Any] = {
             "contents": contents,
-            "generationConfig": generation_config_stream,
+            "generationConfig": self._build_generation_config(
+                model=model,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            ),
         }
         if system_instruction:
             body["systemInstruction"] = {"parts": [{"text": system_instruction}]}
 
-        url = f"{self.BASE_URL}/models/{model}:streamGenerateContent?alt=sse&key={self._api_key}"
-        headers = {"x-goog-api-key": self._api_key}
-
-        async with http.stream("POST", url, json=body, headers=headers) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                if line.startswith("data: "):
-                    data_str = line[6:]
-                    if data_str.strip() == "[DONE]":
-                        continue
-                    try:
-                        data = json.loads(data_str)
-                        text = self._extract_gemini_text(data)
-                        if text:
-                            yield text
-                        # Gemini streams cumulative usage on each SSE frame; the
-                        # last one carries the final totals, so overwriting as we
-                        # go leaves the correct end state.
-                        if usage is not None and "usageMetadata" in data:
-                            _apply_gemini_usage(usage, data["usageMetadata"], provider=self.name, model=model)
-                    except json.JSONDecodeError:
-                        pass
+        num_keys = max(len(self._api_keys), 1)
+        last_exc: Exception | None = None
+        for _ in range(num_keys):
+            key = self._api_key
+            url = f"{self.BASE_URL}/models/{model}:streamGenerateContent?alt=sse"
+            headers = {"x-goog-api-key": key}
+            emitted = False
+            try:
+                async with http.stream("POST", url, json=body, headers=headers) as resp:
+                    resp.raise_for_status()
+                    self._rotate_key()
+                    async for line in resp.aiter_lines():
+                        if line.startswith("data: "):
+                            data_str = line[6:]
+                            if data_str.strip() == "[DONE]":
+                                continue
+                            try:
+                                data = json.loads(data_str)
+                                text = self._extract_gemini_text(data)
+                                if text:
+                                    emitted = True
+                                    yield text
+                                # Gemini streams cumulative usage on each SSE frame; the
+                                # last one carries the final totals, so overwriting as we
+                                # go leaves the correct end state.
+                                if usage is not None and "usageMetadata" in data:
+                                    _apply_gemini_usage(usage, data["usageMetadata"], provider=self.name, model=model)
+                            except json.JSONDecodeError:
+                                pass
+                return
+            except httpx.HTTPStatusError as exc:
+                if not emitted and len(self._api_keys) > 1 and exc.response.status_code == 429:
+                    logger.warning(
+                        "Gemini key index %d stream rate-limited; rotating to key index %d",
+                        self._key_idx % len(self._api_keys), (self._key_idx + 1) % len(self._api_keys),
+                    )
+                    self._rotate_key()
+                    last_exc = exc
+                    continue
+                raise
+        if last_exc is not None:
+            raise last_exc
 
     async def vision(
         self,
@@ -652,17 +755,39 @@ class GeminiProvider:
                     ],
                 }
             ],
-            "generationConfig": {
-                "temperature": temperature,
-                "maxOutputTokens": max(max_tokens, 1024),
-            },
+            "generationConfig": self._build_generation_config(
+                model=model,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            ),
         }
 
-        url = f"{self.BASE_URL}/models/{model}:generateContent?key={self._api_key}"
-        headers = {"x-goog-api-key": self._api_key}
-        resp = await http.post(url, json=body, headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
+        num_keys = max(len(self._api_keys), 1)
+        data: dict[str, Any] | None = None
+        last_exc: Exception | None = None
+        for _ in range(num_keys):
+            key = self._api_key
+            url = f"{self.BASE_URL}/models/{model}:generateContent"
+            headers = {"x-goog-api-key": key}
+            try:
+                resp = await http.post(url, json=body, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+            except httpx.HTTPStatusError as exc:
+                if len(self._api_keys) > 1 and exc.response.status_code == 429:
+                    logger.warning(
+                        "Gemini key index %d vision rate-limited; rotating to key index %d",
+                        self._key_idx % len(self._api_keys), (self._key_idx + 1) % len(self._api_keys),
+                    )
+                    self._rotate_key()
+                    last_exc = exc
+                    continue
+                raise
+            self._rotate_key()
+            break
+        if data is None:
+            assert last_exc is not None
+            raise last_exc
 
         return self._extract_gemini_text(data)
 
@@ -723,99 +848,129 @@ _VISION_TASKS = frozenset({
 # Default routing — the "Frankenstein pipeline" from Section 7 of the arch doc.
 DEFAULT_ROUTES: dict[str, TaskRoute] = {
     "semantic_classification": TaskRoute([
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 1),
-        ProviderOption("groq", "openai/gpt-oss-20b", 2),
-        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 3),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 2),
+        ProviderOption("groq", "openai/gpt-oss-120b", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-lightning-30b-a3b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
     "ocr_vision": TaskRoute([
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 1),
-        ProviderOption("nvidia_nim", "meta/llama-3.2-90b-vision-instruct", 2),
+        ProviderOption("openrouter", "nvidia/nemotron-3.5-super-vl:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 2),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-super-vl-120b-a12b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
     "layout_analysis": TaskRoute([
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 1),
-        ProviderOption("nvidia_nim", "meta/llama-3.2-90b-vision-instruct", 2),
+        ProviderOption("openrouter", "nvidia/nemotron-3.5-super-vl:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 2),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-super-vl-120b-a12b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
     "table_extraction": TaskRoute([
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 1),
-        ProviderOption("nvidia_nim", "meta/llama-3.2-90b-vision-instruct", 2),
+        ProviderOption("openrouter", "nvidia/nemotron-3.5-super-vl:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 2),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-super-vl-120b-a12b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
     "chart_analysis": TaskRoute([
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 1),
-        ProviderOption("nvidia_nim", "meta/llama-3.2-90b-vision-instruct", 2),
-        ProviderOption("nvidia_nim", "nvidia/nemotron-nano-12b-v2-vl", 3),
+        ProviderOption("openrouter", "nvidia/nemotron-3.5-super-vl:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 2),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-super-vl-120b-a12b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
     "image_understanding": TaskRoute([
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 1),
-        ProviderOption("nvidia_nim", "nvidia/nemotron-nano-12b-v2-vl", 2),
+        ProviderOption("openrouter", "nvidia/nemotron-3.5-super-vl:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 2),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-super-vl-120b-a12b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
     "general_qa": TaskRoute([
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 1),
-        ProviderOption("groq", "qwen/qwen3.8-27b", 2),
-        ProviderOption("nvidia_nim", "meta/llama-3.1-70b-instruct", 3),
-        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 4),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 2),
+        ProviderOption("groq", "openai/gpt-oss-120b", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-lightning-30b-a3b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
     "reasoning": TaskRoute([
         ProviderOption("groq", "qwen/qwen3.8-27b", 1),
-        # qwen3.5 on NVIDIA NIM: a known-good slug on this key, promoted ahead of
-        # gemini. Replaces the dead `meta/llama3-70b-instruct` (NVIDIA 404) that
-        # left reasoning with no working fallback once groq hit its daily cap.
-        ProviderOption("nvidia_nim", "meta/llama-3.1-70b-instruct", 2),
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 3),
-        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 4),
+        ProviderOption("gemini", "gemini-3.6-flash", 2),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3-ultra-550b-a55b", 3),
+        ProviderOption("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", 4),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 5),
     ]),
     "repair": TaskRoute([
         ProviderOption("groq", "qwen/qwen3.8-27b", 1),
-        ProviderOption("nvidia_nim", "meta/llama-3.1-70b-instruct", 2),
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 3),
-        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 4),
+        ProviderOption("gemini", "gemini-3.6-flash", 2),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3-ultra-550b-a55b", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-lightning-30b-a3b", 4),
+        ProviderOption("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", 5),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 6),
     ]),
     "synthesis": TaskRoute([
         ProviderOption("gemini", "gemini-3.1-flash-lite", 1),
-        ProviderOption("groq", "qwen/qwen3.8-27b", 2),
-        ProviderOption("nvidia_nim", "meta/llama-3.1-70b-instruct", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-lightning-30b-a3b", 2),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3-ultra-550b-a55b", 3),
         ProviderOption("openrouter", "google/gemma-4-31b-it:free", 4),
+        ProviderOption("groq", "openai/gpt-oss-120b", 5),
     ]),
     "micro_synthesis": TaskRoute([
-        ProviderOption("groq", "openai/gpt-oss-20b", 1),
-        ProviderOption("nvidia_nim", "meta/llama-3.1-70b-instruct", 2),
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 3),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 2),
+        ProviderOption("groq", "openai/gpt-oss-120b", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-lightning-30b-a3b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
     "extraction": TaskRoute([
-        ProviderOption("nvidia_nim", "meta/llama-3.1-70b-instruct", 1),
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 2),
-        ProviderOption("groq", "openai/gpt-oss-20b", 3),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 2),
+        ProviderOption("groq", "openai/gpt-oss-120b", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-lightning-30b-a3b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
     "summarization": TaskRoute([
-        ProviderOption("nvidia_nim", "moonshotai/kimi-k2.6", 1),
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 2),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 2),
+        ProviderOption("groq", "openai/gpt-oss-120b", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-lightning-30b-a3b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
     "fast_support": TaskRoute([
-        ProviderOption("groq", "openai/gpt-oss-20b", 1),
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 2),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 2),
+        ProviderOption("groq", "openai/gpt-oss-120b", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-lightning-30b-a3b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
     "chat_title": TaskRoute([
-        ProviderOption("groq", "openai/gpt-oss-20b", 1),
-        ProviderOption("gemini", "gemini-3.1-flash-lite", 2),
-        ProviderOption("nvidia_nim", "meta/llama-3.1-70b-instruct", 3),
+        ProviderOption("openrouter", "google/gemma-4-31b-it:free", 1),
+        ProviderOption("openrouter", "google/gemma-4-26b-a4b-it:free", 2),
+        ProviderOption("groq", "openai/gpt-oss-120b", 3),
+        ProviderOption("nvidia_nim", "nvidia/nemotron-3.5-lightning-30b-a3b", 4),
+        ProviderOption("gemini", "gemini-3.1-flash-lite", 5),
     ]),
 }
 
 DEFAULT_TASK_ROUTING: dict[str, dict[str, list[str]]] = {
     "reasoning": {
-        "preferred": ["gemini", "nvidia_nim"],
-        "fallback": ["groq", "openrouter"],
-    },
-    "repair": {
-        "preferred": ["groq", "nvidia_nim"],
-        "fallback": ["gemini", "openrouter"],
-    },
-    "synthesis": {
         "preferred": ["groq", "gemini"],
         "fallback": ["nvidia_nim", "openrouter"],
     },
+    "repair": {
+        "preferred": ["groq", "gemini"],
+        "fallback": ["nvidia_nim", "openrouter"],
+    },
+    "synthesis": {
+        "preferred": ["gemini", "nvidia_nim"],
+        "fallback": ["openrouter", "groq"],
+    },
     "micro_synthesis": {
-        "preferred": ["groq", "nvidia_nim"],
-        "fallback": ["gemini", "openrouter"],
+        "preferred": ["openrouter", "groq"],
+        "fallback": ["nvidia_nim", "gemini"],
     },
 }
 
@@ -1001,7 +1156,7 @@ class ProviderRouter:
         pref = (preferred_provider or "").strip().lower()
         self._preferred_provider: str | None = pref if pref and pref != "auto" else None
         # The provider/model that served the most recent successful call, e.g.
-        # "gemini/gemini-3.1-flash-lite". Per-request state — callers read this to
+        # "groq/qwen/qwen3.8-27b". Per-request state — callers read this to
         # report which model actually answered (after fallback).
         self.last_used: str = ""
         # Running token total for every LLM call made through this router. Held
@@ -1180,7 +1335,9 @@ class ProviderRouter:
         cb = get_shared_circuit_breaker()
 
         for _pass in range(_MAX_FALLBACK_PASSES):
-            for option in options:
+            pending_cb: dict[str, Exception] = {}
+            pending_429: dict[str, Exception] = {}
+            for idx, option in enumerate(options):
                 opt_key = f"{option.provider_name}/{option.model}"
                 if opt_key in dead or option.provider_name in dead:
                     continue
@@ -1189,7 +1346,7 @@ class ProviderRouter:
                         "Circuit breaker is OPEN for provider '%s' — skipping without network call",
                         option.provider_name,
                     )
-                    errors[f"{option.provider_name}/{option.model}"] = "Circuit breaker open (cooling down)"
+                    errors[opt_key] = "Circuit breaker open (cooling down)"
                     continue
 
                 provider = self._providers.get(option.provider_name)
@@ -1210,6 +1367,10 @@ class ProviderRouter:
                     call_latency = round((time.perf_counter() - call_start_time) * 1000.0, 2)
                     self.last_used = f"{option.provider_name}/{option.model}"
                     self.usage.add_call(call_usage)
+                    pending_cb.pop(option.provider_name, None)
+                    pending_429.pop(option.provider_name, None)
+                    self._flush_provider_failures(pending_cb, pending_429, cb)
+                    self._rate_limiter.clear_backoff(option.provider_name)
                     cb.record_success(option.provider_name)
                     if call_usage.total_tokens > 0:
                         self._rate_limiter.record_tokens(option.provider_name, call_usage.total_tokens)
@@ -1239,7 +1400,6 @@ class ProviderRouter:
                     return result
                 except Exception as e:
                     call_latency = round((time.perf_counter() - call_start_time) * 1000.0, 2)
-                    cb.record_failure(option.provider_name, e)
                     fell_back = (option.provider_name != top_preferred)
                     log_telemetry(
                         query_id="",
@@ -1258,15 +1418,23 @@ class ProviderRouter:
                             "error": str(e),
                         },
                     )
-                    self._note_rate_limit(option.provider_name, e)
-                    errors[f"{option.provider_name}/{option.model}"] = str(e)
+                    errors[opt_key] = str(e)
                     if not _is_transient_failure(e):
-                        dead.add(f"{option.provider_name}/{option.model}")  # permanent model failure
+                        dead.add(opt_key)  # permanent model failure
+                    pending_cb[option.provider_name] = e
+                    if _rate_limit_retry_after(e) is not None:
+                        pending_429[option.provider_name] = e
+                    # Defer cooldown / circuit-breaker recording when another model on this
+                    # same provider follows in the pass so a model-level 429 never locks out a
+                    # healthy sibling model (e.g. gemma-4-26b -> gemma-4-31b on OpenRouter).
+                    if not self._has_more_options_for_provider(options, idx, option.provider_name, dead):
+                        self._flush_single_provider_failure(option.provider_name, pending_cb, pending_429, cb)
                     logger.warning(
                         "Provider failed for task '%s': %s/%s: %s",
                         task, option.provider_name, option.model, e,
                     )
 
+            self._flush_provider_failures(pending_cb, pending_429, cb)
             wait = self._shortest_retry_wait(options, dead)
             if wait is None or _pass == _MAX_FALLBACK_PASSES - 1:
                 break
@@ -1280,6 +1448,46 @@ class ProviderRouter:
             f"All providers exhausted for task '{task}'. Errors: "
             f"{'; '.join(f'{k}: {v}' for k, v in errors.items())}"
         )
+
+    @staticmethod
+    def _has_more_options_for_provider(
+        options: list["ProviderOption"],
+        current_idx: int,
+        provider_name: str,
+        dead: set[str],
+    ) -> bool:
+        """True if another still-viable option for ``provider_name`` remains later in the pass."""
+        return any(
+            later.provider_name == provider_name
+            and f"{later.provider_name}/{later.model}" not in dead
+            and later.provider_name not in dead
+            for later in options[current_idx + 1:]
+        )
+
+    def _flush_single_provider_failure(
+        self,
+        provider_name: str,
+        pending_cb: dict[str, Exception],
+        pending_429: dict[str, Exception],
+        cb: Any,
+    ) -> None:
+        """Commit deferred circuit-breaker failure and 429 backoff for one provider."""
+        cb_exc = pending_cb.pop(provider_name, None)
+        if cb_exc is not None:
+            cb.record_failure(provider_name, cb_exc)
+        rate_exc = pending_429.pop(provider_name, None)
+        if rate_exc is not None:
+            self._note_rate_limit(provider_name, rate_exc)
+
+    def _flush_provider_failures(
+        self,
+        pending_cb: dict[str, Exception],
+        pending_429: dict[str, Exception],
+        cb: Any,
+    ) -> None:
+        """Commit all remaining deferred provider failures at pass boundary or fallback exit."""
+        for provider_name in list(set(pending_cb) | set(pending_429)):
+            self._flush_single_provider_failure(provider_name, pending_cb, pending_429, cb)
 
     def _shortest_retry_wait(
         self, options: list["ProviderOption"], dead: set[str]
@@ -1351,15 +1559,18 @@ class ProviderRouter:
         cb = get_shared_circuit_breaker()
 
         for _pass in range(_MAX_FALLBACK_PASSES):
-            for option in options:
-                if option.provider_name in dead:
+            pending_cb: dict[str, Exception] = {}
+            pending_429: dict[str, Exception] = {}
+            for idx, option in enumerate(options):
+                opt_key = f"{option.provider_name}/{option.model}"
+                if opt_key in dead or option.provider_name in dead:
                     continue
                 if cb.is_open(option.provider_name):
                     logger.debug(
                         "Circuit breaker is OPEN for provider '%s' (stream) — skipping",
                         option.provider_name,
                     )
-                    errors[f"{option.provider_name}/{option.model}"] = "Circuit breaker open (cooling down)"
+                    errors[opt_key] = "Circuit breaker open (cooling down)"
                     continue
 
                 provider = self._providers.get(option.provider_name)
@@ -1394,6 +1605,10 @@ class ProviderRouter:
                     call_latency = round((time.perf_counter() - call_start_time) * 1000.0, 2)
                     self.last_used = f"{option.provider_name}/{option.model}"
                     self.usage.add_call(call_usage)
+                    pending_cb.pop(option.provider_name, None)
+                    pending_429.pop(option.provider_name, None)
+                    self._flush_provider_failures(pending_cb, pending_429, cb)
+                    self._rate_limiter.clear_backoff(option.provider_name)
                     cb.record_success(option.provider_name)
                     if call_usage.total_tokens > 0:
                         self._rate_limiter.record_tokens(option.provider_name, call_usage.total_tokens)
@@ -1416,7 +1631,6 @@ class ProviderRouter:
                     return
                 except Exception as e:
                     call_latency = round((time.perf_counter() - call_start_time) * 1000.0, 2)
-                    cb.record_failure(option.provider_name, e)
                     log_telemetry(
                         query_id="",
                         stage="synthesis" if task in ("general_qa", "summarization") else "llm_call",
@@ -1427,10 +1641,14 @@ class ProviderRouter:
                         model=option.model,
                         extra={"task": task, "stream": True, "error": str(e)},
                     )
-                    self._note_rate_limit(option.provider_name, e)
-                    errors[f"{option.provider_name}/{option.model}"] = str(e)
+                    errors[opt_key] = str(e)
                     if not _is_transient_failure(e):
-                        dead.add(option.provider_name)
+                        dead.add(opt_key)
+                    pending_cb[option.provider_name] = e
+                    if _rate_limit_retry_after(e) is not None:
+                        pending_429[option.provider_name] = e
+                    if not self._has_more_options_for_provider(options, idx, option.provider_name, dead):
+                        self._flush_single_provider_failure(option.provider_name, pending_cb, pending_429, cb)
                     logger.warning(
                         "Provider stream failed for task '%s': %s/%s: %s",
                         task, option.provider_name, option.model, e,
@@ -1438,12 +1656,14 @@ class ProviderRouter:
                     # Once partial text has reached the caller, falling back would
                     # append a second, duplicate answer — fail hard instead.
                     if emitted:
+                        self._flush_provider_failures(pending_cb, pending_429, cb)
                         logger.error(
                             "Stream for task '%s' failed after emitting output — "
                             "not falling back to avoid duplication", task,
                         )
                         raise
 
+            self._flush_provider_failures(pending_cb, pending_429, cb)
             wait = self._shortest_retry_wait(options, dead)
             if wait is None or _pass == _MAX_FALLBACK_PASSES - 1:
                 break
@@ -1468,10 +1688,21 @@ class ProviderRouter:
         max_tokens: int = 4096,
     ) -> str:
         """Route a vision call through the provider fallback chain."""
-        route = self._get_route(task)
+        options = sorted(self._get_route(task).options, key=lambda o: o.priority)
         errors: list[str] = []
+        dead: set[str] = set()
+        cb = get_shared_circuit_breaker()
 
-        for option in sorted(route.options, key=lambda o: o.priority):
+        pending_cb: dict[str, Exception] = {}
+        pending_429: dict[str, Exception] = {}
+        for idx, option in enumerate(options):
+            opt_key = f"{option.provider_name}/{option.model}"
+            if opt_key in dead or option.provider_name in dead:
+                continue
+            if cb.is_open(option.provider_name):
+                errors.append(f"{opt_key}: Circuit breaker open (cooling down)")
+                continue
+
             provider = self._providers.get(option.provider_name)
             if provider is None or not provider.is_available:
                 continue
@@ -1485,7 +1716,12 @@ class ProviderRouter:
                     temperature=temperature,
                     max_tokens=max_tokens,
                 )
-                self.last_used = f"{option.provider_name}/{option.model}"
+                self.last_used = opt_key
+                pending_cb.pop(option.provider_name, None)
+                pending_429.pop(option.provider_name, None)
+                self._flush_provider_failures(pending_cb, pending_429, cb)
+                self._rate_limiter.clear_backoff(option.provider_name)
+                cb.record_success(option.provider_name)
                 self._rate_limiter.record_tokens(option.provider_name, 1000)
                 logger.debug(
                     "Vision task '%s' completed via %s/%s",
@@ -1495,12 +1731,19 @@ class ProviderRouter:
                 )
                 return result
             except Exception as e:
-                self._note_rate_limit(option.provider_name, e)
-                error_msg = f"{option.provider_name}/{option.model}: {e}"
+                if not _is_transient_failure(e):
+                    dead.add(opt_key)
+                pending_cb[option.provider_name] = e
+                if _rate_limit_retry_after(e) is not None:
+                    pending_429[option.provider_name] = e
+                if not self._has_more_options_for_provider(options, idx, option.provider_name, dead):
+                    self._flush_single_provider_failure(option.provider_name, pending_cb, pending_429, cb)
+                error_msg = f"{opt_key}: {e}"
                 errors.append(error_msg)
                 logger.warning("Vision provider failed for task '%s': %s", task, error_msg)
                 continue
 
+        self._flush_provider_failures(pending_cb, pending_429, cb)
         raise RuntimeError(
             f"All vision providers exhausted for task '{task}'. Errors: {'; '.join(errors)}"
         )
