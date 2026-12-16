@@ -3,8 +3,8 @@
 Order: an administrator's requested database id, else the administrator's own current database.
 Regular users never choose a connection: when exactly one active non-default database is explicitly
 shared with them, it is used automatically. A regular user with no such assignment is denied instead
-of being silently routed to the default database. Access and "is it active" are checked the same way
-for every source.
+of being silently routed to the default database (``resolve_query_target`` lets such a user ask document-only questions).
+Access and "is it active" are checked the same way for every source.
 
 Origin: new (no previous file)
 """
@@ -14,6 +14,16 @@ from __future__ import annotations
 from fastapi import HTTPException
 
 from src.sql.knowledge.loaders import DEFAULT_DB_ID, validate_db_id
+
+
+class NoDatabaseAssigned(HTTPException):
+    """A regular user has no administrator-assigned database (still a 403 with the same message as before)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=403,
+            detail="No database has been assigned to your account. Ask an administrator for access.",
+        )
 
 
 def resolve_target_db(requested: str | None, user: str) -> str:
@@ -60,10 +70,7 @@ def resolve_target_db(requested: str | None, user: str) -> str:
                         detail="Your assigned database is not active yet. An admin must sync its schema first.",
                     )
                 return target
-            raise HTTPException(
-                status_code=403,
-                detail="No database has been assigned to your account. Ask an administrator for access.",
-            )
+            raise NoDatabaseAssigned()
         return DEFAULT_DB_ID
 
     try:
@@ -92,3 +99,19 @@ def resolve_target_db(requested: str | None, user: str) -> str:
             detail=f"Your selected database {target!r} is not active yet. An admin must sync its schema first.",
         )
     return target
+
+
+def resolve_query_target(requested: str | None, user: str, mode: str = "auto") -> tuple[str | None, str, str]:
+    """Decide what a question may use: ``(database to report, database id for the pipeline, mode to run)``.
+
+    Same rules as ``resolve_target_db``, with one difference: a regular user who has no assigned database is not refused.
+    Their question is answered from documents only (mode ``"rag"``): no SQL runs and no database is queried, and the
+    reported database is ``None``. The default database id is passed only because the pipeline needs some id to be built;
+    with mode ``"rag"`` it is never used to run SQL. Every other refusal (a regular user choosing a database, an inactive
+    or ambiguous database, ...) still raises exactly as ``resolve_target_db`` does.
+    """
+    try:
+        target = resolve_target_db(requested, user)
+    except NoDatabaseAssigned:
+        return None, DEFAULT_DB_ID, "rag"
+    return target, target, mode

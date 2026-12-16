@@ -326,14 +326,14 @@ async def send_message(
     }
     state_manager.add_message(chat_id, user_message)
 
-    from src.api.db_resolution import resolve_target_db
+    from src.api.db_resolution import resolve_query_target
 
-    target_db_id = resolve_target_db(msg.db_id, current_user)
+    target_db_id, pipeline_db_id, run_mode = resolve_query_target(msg.db_id, current_user, msg.mode)
 
     try:
-        pipeline = QueryPipeline(preferred_provider=_resolve_provider(msg.provider), db_id=target_db_id)
+        pipeline = QueryPipeline(preferred_provider=_resolve_provider(msg.provider), db_id=pipeline_db_id)
         filters = {"user_id": current_user}
-        result = await pipeline.query(msg.message, filters=filters, history=history, mode=msg.mode, db_id=target_db_id)
+        result = await pipeline.query(msg.message, filters=filters, history=history, mode=run_mode, db_id=pipeline_db_id)
 
         assistant_message = {
             "id": f"msg-a-{uuid.uuid4().hex[:8]}",
@@ -387,16 +387,16 @@ async def send_message_stream(
     }
     state_manager.add_message(chat_id, user_message)
 
-    from src.api.db_resolution import resolve_target_db
+    from src.api.db_resolution import resolve_query_target
 
-    target_db_id = resolve_target_db(msg.db_id, current_user)
+    target_db_id, pipeline_db_id, run_mode = resolve_query_target(msg.db_id, current_user, msg.mode)
 
-    pipeline = QueryPipeline(preferred_provider=_resolve_provider(msg.provider), db_id=target_db_id)
+    pipeline = QueryPipeline(preferred_provider=_resolve_provider(msg.provider), db_id=pipeline_db_id)
     filters = {"user_id": current_user}
 
     async def event_generator():
         try:
-            async for chunk in pipeline.query_stream(msg.message, filters=filters, history=history, mode=msg.mode, db_id=target_db_id):
+            async for chunk in pipeline.query_stream(msg.message, filters=filters, history=history, mode=run_mode, db_id=pipeline_db_id):
                 if isinstance(chunk, ThinkingStep):
                     yield f"data: {json.dumps({'type': 'thinking', 'step': chunk.model_dump()}, default=json_serial)}\n\n"
                 elif isinstance(chunk, str):

@@ -396,16 +396,50 @@ def test_regular_user_with_several_explicit_database_grants_is_not_routed_by_gue
     assert "one default database" in ambiguous.value.detail
 
 
+def test_resolve_query_target_answers_an_unassigned_user_from_documents_only(env: Path):
+    from fastapi import HTTPException
+
+    from src.api.db_resolution import resolve_query_target
+    from src.sql.knowledge.loaders import DEFAULT_DB_ID
+
+    _owned_active_db(env, "qts_ais", "vedanshi")
+    active_db.set_active_db("vedanshi", "qts_ais")
+    # No assignment: documents only, nothing reported as the database, never a database of someone else.
+    assert resolve_query_target(None, "rahul", "sql") == (None, DEFAULT_DB_ID, "rag")
+    assert resolve_query_target(None, "rahul") == (None, DEFAULT_DB_ID, "rag")
+    # An explicit assignment still routes to that database, with the caller's own mode.
+    registry.update_database_access("qts_ais", ["rahul"])
+    assert resolve_query_target(None, "rahul", "sql") == ("qts_ais", "qts_ais", "sql")
+    assert resolve_query_target(None, "vedanshi", "auto") == ("qts_ais", "qts_ais", "auto")
+    # Every other refusal is unchanged.
+    with pytest.raises(HTTPException) as chosen:
+        resolve_query_target("qts_ais", "rahul", "auto")
+    assert chosen.value.status_code == 403 and chosen.value.detail == "Database selection is managed by an administrator."
+
+
+def test_resolve_target_db_still_refuses_an_unassigned_user_with_the_same_message(env: Path):
+    from fastapi import HTTPException
+
+    from src.api.db_resolution import NoDatabaseAssigned
+
+    with pytest.raises(HTTPException) as denied:
+        resolve_target_db(None, "rahul")
+    assert isinstance(denied.value, NoDatabaseAssigned)
+    assert denied.value.status_code == 403 and "No database has been assigned" in denied.value.detail
+
+
 class _Pipe:
     built: ClassVar[list[str]] = []
+    modes: ClassVar[list[str | None]] = []
 
     def __init__(self, *a: Any, **kw: Any):
         _Pipe.built.append(kw.get("db_id"))
 
-    async def query(self, question, filters=None, db_id=None, **_):
+    async def query(self, question, filters=None, db_id=None, mode=None, **_):
         from src.models.schemas import QueryResult
 
         await asyncio.sleep(0)
+        _Pipe.modes.append(mode)
         return QueryResult(query=question, answer=f"from {db_id}", model_used="t")
 
 
@@ -416,6 +450,7 @@ async def test_two_users_asking_at_the_same_time_are_each_answered_from_their_ow
     active_db.set_active_db("vedanshi", "qts_ais")
     active_db.set_active_db("pm", "pm_db")
     _Pipe.built = []
+    _Pipe.modes = []
     monkeypatch.setattr("src.api.query.QueryPipeline", _Pipe)
     async with _client() as c:
         a, b, d = await asyncio.gather(
@@ -424,7 +459,51 @@ async def test_two_users_asking_at_the_same_time_are_each_answered_from_their_ow
             c.post("/api/query", json={"question": "hi"}, headers=RAHUL),
         )
     assert [r.json()["answer"] for r in (a, b)] == ["from qts_ais", "from pm_db"]
-    assert d.status_code == 403
+    # A user with no assigned database is not refused: the question runs documents-only, and only theirs does.
+    assert d.status_code == 200
+    assert _Pipe.modes.count("rag") == 1 and _Pipe.modes.count(None) == 2
+
+
+class _ChatPipe:
+    seen: ClassVar[list[tuple[str | None, str | None]]] = []
+
+    def __init__(self, *a: Any, **kw: Any):
+        self.built_with = kw.get("db_id")
+
+    async def query(self, question, filters=None, history=None, mode=None, db_id=None):
+        from src.models.schemas import QueryResult
+
+        _ChatPipe.seen.append((mode, db_id))
+        return QueryResult(query=question, answer="documents answer", model_used="t")
+
+    async def query_stream(self, question, filters=None, history=None, mode=None, db_id=None):
+        from src.models.schemas import QueryResult
+
+        _ChatPipe.seen.append((mode, db_id))
+        yield QueryResult(query=question, answer="documents answer", model_used="t")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suffix", ["messages", "messages/stream"])
+async def test_chat_without_an_assigned_database_answers_from_documents_only(env: Path, monkeypatch, suffix):
+    from unittest.mock import MagicMock
+
+    from src.sql.knowledge.loaders import DEFAULT_DB_ID
+
+    fake_state = MagicMock()
+    fake_state.get_messages.return_value = []
+    monkeypatch.setattr("src.api.ui.chats.state_manager", fake_state)
+    monkeypatch.setattr("src.api.ui.chats._check_chat_access", lambda *a, **k: None)
+    _ChatPipe.seen = []
+    monkeypatch.setattr("src.api.ui.chats.QueryPipeline", _ChatPipe)
+
+    async with _client() as c:
+        res = await c.post(f"/api/chats/c1/{suffix}", json={"message": "hi", "mode": "sql"}, headers=RAHUL)
+        chosen = await c.post(f"/api/chats/c1/{suffix}", json={"message": "hi", "db_id": "qts_ais"}, headers=RAHUL)
+    assert res.status_code == 200 and "documents answer" in res.text
+    # The requested "sql" mode is overridden: this user has no database, so no SQL may run for them.
+    assert _ChatPipe.seen == [("rag", DEFAULT_DB_ID)]
+    assert chosen.status_code == 403  # choosing a database is still not allowed
 
 
 @pytest.mark.asyncio

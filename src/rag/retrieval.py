@@ -985,6 +985,8 @@ def _database_result_sentence(sql_payload: dict[str, Any]) -> str:
         return "No matching live records were found."
     if count == 1:
         return "Found 1 matching live record."
+    if sql_payload.get("row_count_capped"):
+        return f"Found at least {count:,} matching live records (the result stops at its row limit)."
     return f"Found {count:,} matching live records."
 
 

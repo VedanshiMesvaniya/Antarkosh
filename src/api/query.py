@@ -40,9 +40,11 @@ async def query_documents(
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty")
 
-    from src.api.db_resolution import resolve_target_db
+    from src.api.db_resolution import resolve_query_target
 
-    target_db_id = resolve_target_db(request.db_id, current_user)
+    # A regular user with no assigned database is answered from documents only (mode "rag"); nobody else's mode changes.
+    _, pipeline_db_id, run_mode = resolve_query_target(request.db_id, current_user)
+    mode_args = {"mode": run_mode} if run_mode != "auto" else {}
 
     query_filters = dict(request.filters or {})
     # Identity and access scope are decided by the server, never by the client.
@@ -51,8 +53,8 @@ async def query_documents(
     query_filters["user_id"] = current_user
 
     try:
-        pipeline = QueryPipeline(db_id=target_db_id)
-        result = await pipeline.query(request.question, filters=query_filters or None, db_id=target_db_id)
+        pipeline = QueryPipeline(db_id=pipeline_db_id)
+        result = await pipeline.query(request.question, filters=query_filters or None, db_id=pipeline_db_id, **mode_args)
         return {
             "status": "success",
             "query": result.query,

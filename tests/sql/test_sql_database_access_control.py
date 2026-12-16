@@ -255,22 +255,23 @@ async def test_query_endpoint_enforces_database_access(temp_databases, monkeypat
 
     with patch("src.sql.registry.DATABASES_DIR", temp_databases):
         async with _client() as client:
-            # 1. Rahul querying db_b (allowed) -> 200 OK
+            # 1. A regular user never chooses a database, even one shared with them -> 403 Forbidden
             res_b = await client.post(
                 "/api/query",
                 json={"question": "Show sales orders", "db_id": "db_b"},
                 headers={"X-User-Id": "rahul"},
             )
-            assert res_b.status_code == 200
+            assert res_b.status_code == 403
+            assert "managed by an administrator" in res_b.json()["detail"]
 
-            # 2. Rahul querying db_a (not allowed) -> 403 Forbidden
+            # 2. Same for a database that is not shared with them -> 403 Forbidden
             res_a = await client.post(
                 "/api/query",
                 json={"question": "Show confidential orders", "db_id": "db_a"},
                 headers={"X-User-Id": "rahul"},
             )
             assert res_a.status_code == 403
-            assert "Access denied" in res_a.json()["detail"]
+            assert "managed by an administrator" in res_a.json()["detail"]
 
             # 3. Admin querying db_a (allowed) -> 200 OK
             res_admin = await client.post(

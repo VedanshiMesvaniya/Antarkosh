@@ -377,8 +377,19 @@ def extract_table_names(sql: str, dialect: str) -> list[str]:
 _extract_table_names = extract_table_names
 
 
-def format_rows_as_markdown(rows: list[dict[str, Any]], query: str, is_agg_zero: bool = False) -> str:
-    """Format dictionary rows into a markdown table, capped at 10 rows."""
+def _markdown_cell(value: Any) -> str:
+    """One value as a single-line table cell: a line break would end the table row and a bare ``|`` would start a new cell."""
+    text = "NULL" if value is None else str(value)
+    return re.sub(r"\r\n|\r|\n", " ", text).replace("|", "\\|")
+
+
+def format_rows_as_markdown(
+    rows: list[dict[str, Any]], query: str, is_agg_zero: bool = False, truncated: bool = False
+) -> str:
+    """Format dictionary rows into a markdown table, capped at 10 rows.
+
+    ``truncated`` says the rows themselves were cut off at the executor's row cap, so the true total is larger.
+    """
     clean_lines = []
     for line in query.splitlines():
         cleaned = re.sub(r"--.*$", "", line).strip()
@@ -406,14 +417,20 @@ def format_rows_as_markdown(rows: list[dict[str, Any]], query: str, is_agg_zero:
     for row in rows:
         if shown >= _MAX_DISPLAY_ROWS:
             break
-        values = [str(row[h]) if row[h] is not None else "NULL" for h in headers]
+        values = [_markdown_cell(row[h]) for h in headers]
         line = "| " + " | ".join(values) + " |"
         table_rows.append(line)
         shown += 1
 
     result = "\n".join(table_rows)
     total = len(rows)
-    if shown < total:
+    if truncated:
+        result += (
+            f"\n\n_Showing {shown} of at least {total} rows (the result stops at the {total}-row limit and is too "
+            "large to display in full). Narrow your question (add a filter, date "
+            "range, or LIMIT) to see a different slice._"
+        )
+    elif shown < total:
         result += (
             f"\n\n_Showing {shown} of {total} rows (result too large to "
             "display in full). Narrow your question (add a filter, date "
@@ -423,6 +440,30 @@ def format_rows_as_markdown(rows: list[dict[str, Any]], query: str, is_agg_zero:
 
 
 _format_rows_as_markdown = format_rows_as_markdown
+
+
+def rows_hit_row_cap(sql: str, rows: list[dict[str, Any]], dialect: str) -> bool:
+    """True when ``rows`` stopped at the executor's row cap, so more rows may exist.
+
+    ``run_readonly_query`` limits every SELECT to ``MAX_ROWS`` rows, so a result that size has been cut off, unless the
+    statement itself asked for no more than that many (a ``TOP``/``LIMIT`` of its own).
+    """
+    from src.core import db_client
+
+    cap = db_client.MAX_ROWS
+    if len(rows) < cap:
+        return False
+    try:
+        tree = sqlglot.parse_one(sql, read=dialect)
+        own = tree.args.get("limit") or tree.args.get("fetch")
+        node = (own.args.get("expression") or own.args.get("count")) if own is not None else None
+        own_count = int(node.this) if node is not None else None
+    except (sqlglot.errors.SqlglotError, ValueError, TypeError, AttributeError):
+        own_count = None
+    return own_count is None or own_count > cap
+
+
+_rows_hit_row_cap = rows_hit_row_cap
 
 
 def is_safe_read_query(
@@ -1048,7 +1089,8 @@ async def execute_with_retry(
             retriever.last_query_status = "empty_result" if is_empty_result else "success"
             label = f"live_database ({', '.join(tables)})" if tables else "live_database"
             display_rows = _filter_display_rows(rows)
-            formatted_table = _format_rows_as_markdown(display_rows, sql, is_agg_zero=is_agg_zero)
+            rows_capped = _rows_hit_row_cap(sql, rows, retriever._dialect.sqlglot_dialect)
+            formatted_table = _format_rows_as_markdown(display_rows, sql, is_agg_zero=is_agg_zero, truncated=rows_capped)
             display_headers = list(display_rows[0].keys()) if display_rows else []
             sql_payload = {
                 "query": sql,
@@ -1056,6 +1098,8 @@ async def execute_with_retry(
                 "rows": _sanitize_rows(display_rows),
                 "row_count": len(rows),
             }
+            if rows_capped:
+                sql_payload["row_count_capped"] = True  # only added when true: the real total is larger than row_count
             retriever.last_sql_payload = sql_payload
 
             chunk = Chunk(
@@ -1554,7 +1598,8 @@ async def execute_with_delta_repair(
             retriever.last_query_status = "empty_result" if is_empty_result else "success"
             label = f"live_database ({', '.join(tables)})" if tables else "live_database"
             display_rows = _filter_display_rows(rows)
-            formatted_table = _format_rows_as_markdown(display_rows, current_sql, is_agg_zero=is_agg_zero)
+            rows_capped = _rows_hit_row_cap(current_sql, rows, retriever._dialect.sqlglot_dialect)
+            formatted_table = _format_rows_as_markdown(display_rows, current_sql, is_agg_zero=is_agg_zero, truncated=rows_capped)
             if is_empty_result and _check_feature_enabled("zero_row_handling_enabled"):
                 # An empty window may only mean the data ends earlier: say where (one cheap MAX query; never fails the query).
                 recency_note = await data_recency_note(current_sql, retriever._dialect.sqlglot_dialect, retriever.db_id)
@@ -1568,6 +1613,8 @@ async def execute_with_delta_repair(
                 "rows": _sanitize_rows(display_rows),
                 "row_count": len(rows),
             }
+            if rows_capped:
+                sql_payload["row_count_capped"] = True  # only added when true: the real total is larger than row_count
             retriever.last_sql_payload = sql_payload
 
             chunk = Chunk(
