@@ -1510,7 +1510,9 @@ async def execute_with_delta_repair(
             if is_empty_result and _check_feature_enabled("zero_row_handling_enabled"):
                 disconnected = _disconnected_tables(val_results)
                 # A filter value that provably does not exist (active = '1' where the column holds 'Y'/'N') is not valid emptiness.
-                value_note, value_guess = await value_mismatch_note(current_sql, retriever._dialect.sqlglot_dialect, retriever.db_id)
+                value_note, value_guess = await value_mismatch_note(
+                    current_sql, retriever._dialect.sqlglot_dialect, retriever.db_id, question=query
+                )
                 classification = classify_empty_result(
                     current_sql, dialect=retriever._dialect.sqlglot_dialect, disconnected_tables=disconnected or None
                 )

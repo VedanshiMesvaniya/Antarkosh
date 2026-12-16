@@ -137,3 +137,35 @@ async def test_real_emptiness_is_left_alone_and_costs_no_repair(live_db):
 async def test_a_query_with_rows_runs_no_value_check(live_db):
     chunks = await SQLRetriever(_router_returning("SELECT id FROM customers WHERE city = 'NYC'")).retrieve("customers in NYC")
     assert "Value check" not in chunks[0].chunk.content
+
+
+@pytest.mark.asyncio
+async def test_a_guessed_status_code_is_repaired_end_to_end_but_a_quoted_one_is_not(live_db):
+    guessed = _router_returning("SELECT id FROM customers WHERE city = 'A'")
+    guessed_calls = counting(guessed)
+    await SQLRetriever(guessed).retrieve("customers that are live")  # nobody wrote A: the model guessed it
+    assert len(guessed_calls) > 1
+
+    written = _router_returning("SELECT id FROM customers WHERE city = 'A'")
+    written_calls = counting(written)
+    chunks = await SQLRetriever(written).retrieve("customers in city 'A'")  # the person wrote it
+    assert len(written_calls) == 1 and "`customers.city` only holds 'LA', 'NYC'" in chunks[0].chunk.content
+
+
+@pytest.mark.parametrize(
+    ("literal", "question", "forces_repair"),
+    [
+        ("A", "Show PR that is live and all plants associated with it.", True),  # a code nobody wrote: a guess
+        ("I", "list the plants", True),
+        ("active", "list the plants", True),
+        ("A", "plants with status 'A'", False),  # the person wrote it quoted: a real request, not a guess
+        ("active", "show the active plants", False),  # written as a word
+        ("A", "show a list of plants", True),  # a lone letter inside ordinary words is not the value
+        ("A", None, True),  # no question given: behaves as a guess
+        ("Boston", "list the plants", False),  # an ordinary value is still never forced
+    ],
+)
+def test_a_status_code_is_a_guess_unless_the_question_wrote_it(literal, question, forces_repair):
+    sql = f"SELECT 1 FROM plants WHERE active = '{literal}'"
+    note, repairable = run(vc.value_mismatch_note(sql, "mysql", "x", runner=rows_of("Y", "N", ""), question=question))
+    assert note and repairable is forces_repair

@@ -4,7 +4,8 @@ A model cannot know the codes a database uses for a flag, and asking for 'active
 and returns nothing, and the empty answer used to be accepted as real. For an ALREADY-empty result this reads the distinct values
 of each column the WHERE clause compares with a literal (one cheap read-only query per column, at most three, 5 s timeout); when
 the column has only a few values and the literal is not one of them, that is proof, not a guess. The note is always kept for the
-answer. A repair is forced only when every such literal is a flag or number guess (``'1'``, ``true``, ``'Y'``): a value the user
+answer. A repair is forced only when every such literal is a flag or number guess (``'1'``, ``true``, ``'Y'``, and the status codes
+``'A'``, ``'I'``, ``'active'`` unless the question itself wrote them): a value the user
 named ("Boston") may simply not exist, which is a valid answer and must not cost repair calls. Any problem (unparsable SQL,
 unreadable column, slow database) gives no note and changes nothing.
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -29,12 +31,27 @@ MAX_COLUMNS = 3
 MAX_DOMAIN = 10  # a column with more distinct values than this is not a code list: nothing is proven
 TIMEOUT_SECONDS = 5.0
 _GUESSES = frozenset({"true", "false", "yes", "no", "y", "n", "t", "f"})
+# Status codes a model also guesses for an "active" flag. Unlike the flags above they can be a value a person really typed
+# (``status A``), so they only count as a guess when the question did not write them.
+_STATUS_CODE_GUESSES = frozenset({"a", "i", "active", "inactive", "enabled", "disabled"})
 
 
-def _is_guess(literal: str) -> bool:
-    """A boolean or number: what a model writes when it has to guess how a flag is stored."""
+def _written_in(literal: str, question: str | None) -> bool:
+    """The question itself wrote this value: quoted, or as a whole word (a lone letter must be quoted, "a" is also an article)."""
+    if not question:
+        return False
+    lit = re.escape(literal.strip())
+    if re.search(rf"""(['"`]){lit}\1""", question, re.IGNORECASE):
+        return True
+    return len(literal.strip()) > 1 and re.search(rf"(?<![A-Za-z0-9]){lit}(?![A-Za-z0-9])", question, re.IGNORECASE) is not None
+
+
+def _is_guess(literal: str, question: str | None = None) -> bool:
+    """A boolean, number or status code: what a model writes when it has to guess how a flag is stored."""
     lit = literal.strip().lower()
-    return lit in _GUESSES or lit.lstrip("-").replace(".", "", 1).isdigit()
+    if lit in _GUESSES or lit.lstrip("-").replace(".", "", 1).isdigit():
+        return True
+    return lit in _STATUS_CODE_GUESSES and not _written_in(lit, question)
 
 
 def literal_filters(sql: str, dialect: str | None = None) -> list[tuple[exp.Table, str, list[str]]]:
@@ -73,6 +90,7 @@ async def value_mismatch_note(
     *,
     runner: Callable[..., Awaitable[list[dict[str, Any]]]] | None = None,
     timeout: float = TIMEOUT_SECONDS,
+    question: str | None = None,
 ) -> tuple[str, bool]:
     """``(note, repairable)``: the note names each filter whose literal is not among the column's few real values (``""`` if
     none); ``repairable`` is True when every such literal is a flag or number guess, so a repair is worth its cost."""
@@ -93,7 +111,7 @@ async def value_mismatch_note(
                 shown = ", ".join(f"'{d}'" for d in sorted(domain))
                 used = ", ".join(f"'{lit}'" for lit in literals)
                 notes.append(f"`{table.name}.{column}` only holds {shown}; the query filtered it with {used}, which never occurs")
-                guesses.append(all(_is_guess(lit) for lit in literals))
+                guesses.append(all(_is_guess(lit, question) for lit in literals))
         if not notes:
             return "", False
         return "_Value check: " + "; ".join(notes) + ". Use a value that exists._", all(guesses)
