@@ -31,6 +31,7 @@ from src.sql.sa.routines import Routine
 from src.sql.semantics.hints import HintsCollector, write_hints
 from src.sql.semantics.policy_mappings import (
     extract_policy_composite_joins,
+    extract_policy_glossary,
     extract_policy_joins,
     extract_policy_mappings,
     extract_policy_value_encodings,
@@ -113,7 +114,8 @@ async def run_mining_phase(
     policy_joins = extract_policy_joins(routines, catalog)
     policy_value_encodings = extract_policy_value_encodings(routines, catalog)
     policy_composite_joins = extract_policy_composite_joins(routines, catalog)
-    if collector is not None or policy_mappings or policy_joins or policy_value_encodings or policy_composite_joins:
+    policy_glossary = extract_policy_glossary(routines, catalog)
+    if collector is not None or policy_mappings or policy_joins or policy_value_encodings or policy_composite_joins or policy_glossary:
         try:
             hints_doc = (collector or HintsCollector()).document(
                 db_id,
@@ -121,6 +123,7 @@ async def run_mining_phase(
                 policy_joins=policy_joins,
                 policy_value_encodings=policy_value_encodings,
                 policy_composite_joins=policy_composite_joins,
+                policy_glossary=policy_glossary,
             )
             report["column_hints"] = {**hints_doc["stats"], "files": write_hints(db_id, hints_doc, databases_dir)}
         except Exception as exc:  # noqa: BLE001 - optional output: it can never fail the mining phase

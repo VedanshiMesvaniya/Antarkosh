@@ -48,6 +48,7 @@ db_defaults:
   auto_soft_delete_evidence_apply: false
   auto_soft_delete_guard_apply: false
   auto_country_guard_apply: false
+  auto_policy_glossary_apply: false
 
 db_features:
   _example_db:
@@ -76,6 +77,7 @@ db_features:
     auto_soft_delete_evidence_apply: false
     auto_soft_delete_guard_apply: false
     auto_country_guard_apply: false
+    auto_policy_glossary_apply: false
 
 # =============================================================================
 # FEATURE DESCRIPTIONS & USAGE GUIDE
@@ -217,3 +219,9 @@ db_features:
 #   sales region) is rewritten once and, if still misplaced, not run: the user gets a plain "no verified join" message. It also adds one
 #   prompt line with the country columns shown and the spellings to match (name, ISO alpha-3 and alpha-2 from config/iso_country_codes.json),
 #   and routes a country question only to tables that hold a country. Off: the check only logs (country_guard_shadow). No data is read. Starts false.
+
+# auto_policy_glossary_apply:
+#   A term the policy script's policy_glossary confirms (CONFIRMED rows whose maps_to names real tables, for example "QN") brings those
+#   tables into schema retrieval first, instead of leaving the choice to similarity search alone. Whole words only (an optional plural s),
+#   at most three tables per question, never a term the policy calls ambiguous or one that names more than three tables. Needs a re-sync so
+#   column_hints.json has policy_glossary. Off: it only logs what it would add (policy_glossary_shadow); nothing changes. Starts false.

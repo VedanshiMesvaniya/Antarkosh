@@ -9,7 +9,8 @@ query live rows.  This module recognizes only the literal rows of those specific
 named objects: a ``FROM (VALUES ...)`` table, or ``SELECT 'a', 'b' ... UNION ALL SELECT ...``
 literal selects.  It never opens a database connection and never evaluates SQL.  Other
 ``policy_*`` views (such as ``policy_join_paths`` or ``policy_global_rules``) are left
-ignored.
+ignored. ``policy_glossary`` is read only for its CONFIRMED terms that name real catalog
+tables (see ``extract_policy_glossary``).
 
 The resulting small metadata records are validated against the generated catalog and
 are saved beside the existing generated column hints.  The prompt builder and approved
@@ -29,11 +30,15 @@ POLICY_MAPPINGS_KEY = "policy_mappings"
 POLICY_JOINS_KEY = "policy_joins"
 POLICY_VALUE_ENCODINGS_KEY = "policy_value_encodings"
 POLICY_COMPOSITE_JOINS_KEY = "policy_composite_joins"
+POLICY_GLOSSARY_KEY = "policy_glossary"
 POLICY_PROCEDURE = "policy_getcolumnvaluemappings"
 POLICY_VIEW = "policy_column_value_mappings"
 POLICY_JOIN_VIEW = "policy_confirmed_join_paths"
 POLICY_VALUE_ENCODING_VIEW = "policy_value_encodings"
 POLICY_COMPOSITE_JOIN_VIEW = "policy_confirmed_composite_join_paths"
+POLICY_GLOSSARY_VIEW = "policy_glossary"
+MAX_POLICY_GLOSSARY_TERMS = 200
+MAX_GLOSSARY_TERM_CHARS = 60
 MAX_POLICY_COMPOSITE_JOINS = 200
 MAX_COMPOSITE_COLUMNS = 4
 MAX_POLICY_ROWS = 500
@@ -61,6 +66,8 @@ _VIEW_HEADER = _view_header_re(POLICY_VIEW)
 _JOIN_VIEW_HEADER = _view_header_re(POLICY_JOIN_VIEW)
 _VALUE_ENCODING_VIEW_HEADER = _view_header_re(POLICY_VALUE_ENCODING_VIEW)
 _COMPOSITE_JOIN_VIEW_HEADER = _view_header_re(POLICY_COMPOSITE_JOIN_VIEW)
+_GLOSSARY_VIEW_HEADER = _view_header_re(POLICY_GLOSSARY_VIEW)
+_AMBIGUOUS_WORD = re.compile(r"\bambiguous\b", re.IGNORECASE)
 _STORAGE_FORMATS = frozenset({
     "ISO_3166_1_ALPHA_3", "ISO_3166_1_ALPHA_2", "FREE_TEXT", "LOOKUP_TABLE",
     "APPLICATION_ENUM", "BOOLEAN_FLAG", "MIXED", "UNKNOWN",
@@ -431,6 +438,74 @@ def extract_policy_joins(routines: Iterable[Routine], catalog: CatalogIndex | No
 
 
 
+def _glossary_tables(maps_to: str, catalog: CatalogIndex) -> list[str]:
+    """Bare, lower-case names of the catalog tables that ``maps_to`` names.
+
+    ``maps_to`` is free text (``"pr_main; pr_main_ltl"``, ``"gen_plant_master.PRINBR"``, ``"columns named wc"``,
+    ``"qc_* tables"``). Only a piece that is exactly a catalog table, or ``table.column`` with a real column, counts;
+    everything else (wildcards, procedures, prose) is dropped.
+    """
+    found: list[str] = []
+    for piece in maps_to.split(";"):
+        token = piece.strip().strip("[]`\"")
+        if not token or " " in token or "*" in token:
+            continue
+        resolved = catalog.resolve_table(token)
+        if resolved is None and "." in token:  # table.column: the table must exist and really have that column
+            table_part, _, column = token.rpartition(".")
+            resolved = catalog.resolve_table(table_part)
+            if resolved is not None and not catalog.has_column(resolved, column):
+                resolved = None
+        if resolved is None:
+            continue
+        bare = resolved.rsplit(".", 1)[-1].lower()
+        if bare not in found:
+            found.append(bare)
+    return found
+
+
+def extract_policy_glossary(routines: Iterable[Routine], catalog: CatalogIndex | None) -> list[dict[str, Any]]:
+    """Read ``policy_glossary``: the CONFIRMED terms that name real catalog tables.
+
+    Each kept row is ``{"terms": [...], "tables": [...], "meaning", "evidence", "source"}``. A row is dropped unless its
+    confidence is exactly ``CONFIRMED``, the policy does not call the word ambiguous (such a word must be asked about, not
+    guessed), and at least one table in ``maps_to`` exists in the catalog. ``terms`` is the term cell split on commas, each part
+    2 to 60 characters. Literal rows only; nothing is executed and no database is opened.
+    """
+    if catalog is None:
+        return []
+    rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, ...]] = set()
+    for routine in routines:
+        if not _defines_policy_target(routine, POLICY_GLOSSARY_VIEW) or not routine.definition:
+            continue
+        if not _GLOSSARY_VIEW_HEADER.search(routine.definition):
+            continue
+        for fields in _view_row_fields(routine.definition, _GLOSSARY_VIEW_HEADER, expected_fields=5):
+            term_raw, meaning, maps_to, confidence, evidence = fields
+            if confidence.strip().upper() != "CONFIRMED" or _AMBIGUOUS_WORD.search(meaning):
+                continue
+            terms = [t.strip() for t in term_raw.split(",")]
+            terms = [t for t in terms if 2 <= len(t) <= MAX_GLOSSARY_TERM_CHARS and not t.isdigit()]
+            tables = _glossary_tables(maps_to, catalog)
+            if not terms or not tables:
+                continue
+            key = tuple(sorted(t.lower() for t in terms))
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append({
+                "terms": terms,
+                "tables": tables,
+                "meaning": meaning,
+                "evidence": evidence,
+                "source": routine.name,
+            })
+            if len(rows) >= MAX_POLICY_GLOSSARY_TERMS:
+                return rows
+    return rows
+
+
 def _composite_columns(raw: str) -> list[str] | None:
     """``"fob_id, fob_seq"`` -> ``["fob_id", "fob_seq"]``; None unless it is 2 to 4 distinct, non-empty names."""
     parts = [part.strip().strip("[]`\"").lower() for part in raw.split(",")]
@@ -500,6 +575,8 @@ __all__ = [
     "MAX_POLICY_ROWS",
     "POLICY_COMPOSITE_JOINS_KEY",
     "POLICY_COMPOSITE_JOIN_VIEW",
+    "POLICY_GLOSSARY_KEY",
+    "POLICY_GLOSSARY_VIEW",
     "POLICY_JOINS_KEY",
     "POLICY_JOIN_VIEW",
     "POLICY_MAPPINGS_KEY",
@@ -508,6 +585,7 @@ __all__ = [
     "POLICY_VALUE_ENCODING_VIEW",
     "POLICY_VIEW",
     "extract_policy_composite_joins",
+    "extract_policy_glossary",
     "extract_policy_joins",
     "extract_policy_mappings",
     "extract_policy_value_encodings",

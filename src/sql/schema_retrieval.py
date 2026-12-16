@@ -25,6 +25,7 @@ from src.sql.knowledge.loaders import DEFAULT_DB_ID, get_knowledge_path, validat
 from src.sql.schema_budget import DEFAULT_SCHEMA_TOKEN_BUDGET, select_schema_within_budget
 from src.sql.schema_compactor import compact_ddl, extract_join_hints, flatten_comment
 from src.sql.schema_token_estimator import estimate_schema_tokens
+from src.sql.semantics.policy_glossary import policy_glossary_anchor_tables
 from src.sql.table_router import route_anchor_tables, route_tables_for_query
 from src.utils.feature_flags import is_feature_enabled
 from src.utils.telemetry import log_telemetry
@@ -213,6 +214,7 @@ def build_scoped_schema_fallback(
 
     glossary_text = _build_column_glossary_for_query(query, db_id=db_id)
     glossary_tables = set(re.findall(r"\b([a-zA-Z0-9_]+)\.[a-zA-Z0-9_]+", glossary_text))
+    glossary_tables.update(policy_glossary_anchor_tables(query, db_id=db_id))
     for t in glossary_tables:
         if t in full_ddls and t not in candidate_tables:
             candidate_tables.append(t)
@@ -373,6 +375,7 @@ async def retrieve_schema_from_qdrant(
         glossary_tables = set(re.findall(r"\b([a-zA-Z0-9_]+)\.[a-zA-Z0-9_]+", glossary_text))
 
         glossary_tables.update(route_anchor_tables(query, db_id=db_id))
+        glossary_tables.update(policy_glossary_anchor_tables(query, db_id=db_id))
 
         full_ddls = extract_table_ddl_map(full_schema) if full_schema else {}
         candidate_list: list[dict[str, Any]] = []
