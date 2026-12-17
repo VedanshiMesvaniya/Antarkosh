@@ -376,7 +376,10 @@ export const useAppStore = create((set, get) => ({
 
   // --- Authentication State ---
   currentUser: null,
+  role: null,
+  isAdmin: false,
   isAuthChecking: true,
+  isDatabaseAdmin: false,
   loginLoading: false,
   loginError: null,
 
@@ -385,13 +388,20 @@ export const useAppStore = create((set, get) => ({
     try {
       const data = await getMeApi()
       if (data && data.authenticated && data.user_id && data.user_id !== 'anonymous') {
-        set({ currentUser: data.user_id, isAuthChecking: false })
+        const isAdmin = Boolean(data.role === 'admin' || data.is_admin || data.database_admin)
+        set({
+          currentUser: data.user_id,
+          role: data.role || (isAdmin ? 'admin' : 'user'),
+          isAdmin,
+          isDatabaseAdmin: isAdmin,
+          isAuthChecking: false,
+        })
         await get().initApp()
       } else {
-        set({ currentUser: null, isAuthChecking: false, loading: false })
+        set({ currentUser: null, role: null, isAdmin: false, isDatabaseAdmin: false, isAuthChecking: false, loading: false })
       }
     } catch {
-      set({ currentUser: null, isAuthChecking: false, loading: false })
+      set({ currentUser: null, role: null, isAdmin: false, isDatabaseAdmin: false, isAuthChecking: false, loading: false })
     }
   },
 
@@ -400,7 +410,15 @@ export const useAppStore = create((set, get) => ({
     try {
       const data = await loginApi(username, password)
       const user = data.user_id || data.user || username
-      set({ currentUser: user, loginLoading: false, loginError: null })
+      const isAdmin = Boolean(data.role === 'admin' || data.is_admin || data.database_admin)
+      set({
+        currentUser: user,
+        role: data.role || (isAdmin ? 'admin' : 'user'),
+        isAdmin,
+        isDatabaseAdmin: isAdmin,
+        loginLoading: false,
+        loginError: null,
+      })
       toast.success(`Welcome back, ${user}!`)
       await get().initApp()
       return true
@@ -420,6 +438,9 @@ export const useAppStore = create((set, get) => ({
     }
     set({
       currentUser: null,
+      role: null,
+      isAdmin: false,
+      isDatabaseAdmin: false,
       chats: [],
       messagesByChatId: {},
       activeChatId: null,
@@ -490,7 +511,10 @@ export const useAppStore = create((set, get) => ({
 
     // Fire-and-forget: on first app load, scan the server's inbox folder and
     // show a side popup with the outcome. Never block the UI on it.
-    get().runInboxScan()
+    // The folder scan is an admin-only endpoint, so other users must not call it.
+    if (get().currentUser === 'admin') {
+      get().runInboxScan()
+    }
 
     // Load the provider quota meters in the background — never block startup.
     get().refreshProviderUsage()
@@ -553,6 +577,11 @@ export const useAppStore = create((set, get) => ({
         })
       }
     } catch (error) {
+      // 403 = not an admin: the inbox notification is admin-only, so show nothing.
+      if (error?.response?.status === 403) {
+        toast.dismiss(toastId)
+        return
+      }
       toast.error('Inbox scan failed', {
         id: toastId,
         description: error.message || 'The server could not scan the inbox folder.',
@@ -1029,15 +1058,41 @@ export const useAppStore = create((set, get) => ({
     }),
 
   // Sync the live database schema into Qdrant for Schema RAG.
-  runSchemaSync: async () => {
-    const toastId = toast.loading('Syncing database schema...')
+  runSchemaSync: async (dbId) => {
+    const toastId = toast.loading(dbId ? `Syncing schema for ${dbId}...` : 'Syncing database schema...')
     try {
-      const result = await syncSchema()
+      const result = await syncSchema(dbId)
+      if (result?.status === 'error') {
+        // The server answers 200 with status "error" when it found nothing to sync.
+        toast.error('Schema sync found nothing', {
+          id: toastId,
+          description: result.message || 'No tables were returned by the database.',
+          duration: 8000,
+        })
+        return { ok: false, error: new Error(result.message || 'No tables returned') }
+      }
       const tables = result?.tables_synced || 0
+      const catalog = result?.catalog
+      const schemaCount = catalog?.schemas ? Object.keys(catalog.schemas).length : 0
+      const extra = schemaCount
+        ? ` Catalog: ${catalog.tables} tables and ${catalog.views} views across ${schemaCount} schema${plural(schemaCount)}.`
+        : ''
+
+      const procs = result?.procedures
+      const procNote = procs?.mode
+        ? procs.mode === 'full'
+          ? ' Stored procedures: Full mode.'
+          : ' Stored procedures: Basic mode (none found).'
+        : ''
+      const learned = result?.sp_evidence
+      const learnedNote =
+        learned?.ok && (learned.joins_high || learned.joins_low || learned.value_columns)
+          ? ` Learned ${learned.joins_high + learned.joins_low} join${learned.joins_high + learned.joins_low === 1 ? '' : 's'} and ${learned.value_columns} value set${learned.value_columns === 1 ? '' : 's'} from procedures.`
+          : ''
 
       toast.success('Schema sync complete', {
         id: toastId,
-        description: `Successfully embedded ${tables} table${plural(tables)} into the vector store.`,
+        description: `Successfully embedded ${tables} table${plural(tables)} into the vector store.${extra}${procNote}${learnedNote}`,
         duration: 5000,
       })
       return { ok: true, tables }
@@ -1132,6 +1187,14 @@ export const useAppStore = create((set, get) => ({
   refreshDocuments: async () => {
     const documents = await getDocuments()
     set({ documents: normalizeList(documents, []) })
+  },
+
+  setDocumentAllowedUsers: (documentId, allowedUsers) => {
+    set((state) => ({
+      documents: state.documents.map((doc) =>
+        doc.id === documentId ? { ...doc, allowedUsers } : doc,
+      ),
+    }))
   },
 
   updateSettings: async (patch) => {

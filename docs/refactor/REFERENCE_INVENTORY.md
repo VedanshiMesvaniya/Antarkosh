@@ -1,0 +1,952 @@
+# REFERENCE_INVENTORY.md
+
+Generated as part of Phase A safety net.
+
+## (a) Files Computing Paths from __file__
+
+| File | Line | Expression |
+|---|---|---|
+| `evals/Antarkosh/build_questions.py` | 34 | `HERE = Path(__file__).resolve().parent` |
+| `evals/Antarkosh/run_eval.py` | 41 | `HERE = Path(__file__).resolve().parent` |
+| `evals/Antarkosh/run_full_eval.py` | 7 | `HERE = Path(__file__).resolve().parent` |
+| `evals/Antarkosh/baseline_v2/run_full_eval.py` | 24 | `REPO_ROOT = Path(__file__).resolve().parents[3]` |
+| `scripts/build_behavioral_atlas.py` | 14 | `ROOT_DIR = Path(__file__).resolve().parent.parent` |
+| `scripts/build_sql_glossary.py` | 12 | `HERE = Path(__file__).parent.resolve()` |
+| `scripts/build_sql_relationships.py` | 23 | `REPO = Path(__file__).resolve().parent.parent` |
+| `scripts/check_providers.py` | 34 | `REPO = Path(__file__).resolve().parent.parent` |
+| `scripts/generate_behavioral_atlas.py` | 26 | `ROOT_DIR = Path(__file__).resolve().parent.parent` |
+| `scripts/generate_benchmark_fixtures.py` | 12 | `BENCHMARK_FILE = Path(__file__).resolve().parent.parent / "tests" / "golden" / "v1_benchmark.json"` |
+| `scripts/generate_benchmark_fixtures.py` | 13 | `FIXTURES_DIR = Path(__file__).resolve().parent.parent / "tests" / "golden" / "fixtures"` |
+| `scripts/load_mysql_dump.py` | 23 | `REPO_ROOT = Path(__file__).resolve().parent.parent` |
+| `scripts/run_shadow_audit.py` | 25 | `BENCHMARK_FILE = Path(__file__).resolve().parent.parent / "tests" / "golden" / "v1_benchmark.json"` |
+| `scripts/run_shadow_audit.py` | 26 | `FIXTURES_DIR = Path(__file__).resolve().parent.parent / "tests" / "golden" / "fixtures"` |
+| `scripts/run_shadow_audit.py` | 27 | `PROD_METRICS_FILE = Path(__file__).resolve().parent.parent / "data" / "pipeline_metrics.jsonl"` |
+| `scripts/setup_db.py` | 8 | `repo_root = Path(__file__).resolve().parent.parent` |
+| `scripts/verify_atlas.py` | 19 | `ROOT_DIR = Path(__file__).resolve().parent.parent` |
+| `scripts/analytics/compare_telemetry.py` | 11 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent` |
+| `scripts/analytics/generate_baseline_report.py` | 11 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent` |
+| `scripts/analytics/generate_mock_telemetry.py` | 12 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent` |
+| `scripts/analytics/generate_roi_report.py` | 11 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent` |
+| `scripts/golden/generate_synthetic_cases.py` | 11 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent` |
+| `scripts/golden/ingest_failures.py` | 14 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent` |
+| `scripts/rollout/manage_flags.py` | 16 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent` |
+| `src/main.py` | 16 | `_PROJECT_ROOT = Path(__file__).resolve().parent.parent` |
+| `src/core/config.py` | 17 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent` |
+| `src/core/db_config_file.py` | 37 | `_DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "db_connection.json"` |
+| `src/core/sql_column_registry.py` | 31 | `REPO_ROOT = Path(__file__).resolve().parents[2]` |
+| `src/core/sql_drift_validator.py` | 18 | `REPO_ROOT = Path(__file__).resolve().parents[2]` |
+| `src/pipeline/schema_ingestion.py` | 79 | `schema_file = Path(__file__).resolve().parents[2] / "evals" / "Antarkosh" / "Antarkosh_schema.json"` |
+| `src/pipeline/schema_ingestion.py` | 173 | `rel_path = Path(__file__).resolve().parents[2] / "config" / "sql_relationships.json"` |
+| `src/stages/s12b_sql_retrieval.py` | 292 | `path = Path(__file__).resolve().parents[2] / "config" / "sql_relationships.json"` |
+| `src/stages/s12b_sql_retrieval.py` | 411 | `path = Path(__file__).resolve().parents[2] / "config" / "sql_glossary.json"` |
+| `src/stages/s12b_sql_retrieval.py` | 437 | `path = Path(__file__).resolve().parents[2] / "config" / "sql_column_glossary.json"` |
+| `src/stages/s12b_sql_retrieval.py` | 522 | `atlas_path = Path(__file__).resolve().parent.parent.parent / "config" / "behavioral_schema_atlas.json"` |
+| `src/stages/s12_s13_s14_retrieval.py` | 48 | `expansion_path = Path(__file__).resolve().parent.parent.parent / "config" / "acronym_expansions.json"` |
+| `src/utils/failure_capture.py` | 15 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent` |
+| `src/utils/feature_flags.py` | 13 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent` |
+| `src/utils/sql_safety.py` | 21 | `REPO_ROOT = Path(__file__).resolve().parents[2]` |
+| `src/utils/telemetry.py` | 35 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent` |
+| `tests/test_db_config_file.py` | 17 | `PROJECT_ROOT = Path(__file__).resolve().parents[1]` |
+| `tests/test_delta_repair_live.py` | 14 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent` |
+| `tests/test_delta_repair_prompt.py` | 16 | `PROJECT_ROOT = Path(__file__).resolve().parent.parent` |
+| `tests/test_schema_budget.py` | 18 | `GOLDEN_CASES_PATH = Path(__file__).resolve().parent / "golden" / "sql_repair" / "cases.json"` |
+| `tests/test_schema_compactor.py` | 13 | `GOLDEN_CASES_PATH = Path(__file__).resolve().parent / "golden" / "sql_repair" / "cases.json"` |
+| `tests/test_sql_safety.py` | 21 | `GOLDEN_CASES_PATH = Path(__file__).resolve().parent / "golden" / "sql_repair" / "cases.json"` |
+| `tests/golden/run_golden_tests.py` | 21 | `GOLDEN_DIR = Path(__file__).resolve().parent / "sql_repair"` |
+| `tests/golden/run_v1_benchmark.py` | 25 | `GOLDEN_DIR = Path(__file__).resolve().parent` |
+
+## (b) Literal References to Knowledge, State, and Learning Files
+
+### `sql_glossary` (13 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `README.md` | 188 | `- Leverages `config/sql_glossary.json` (835 physical column mappings) and `config/sql_relationships.json` (162 foreign-key join paths).` |
+| `README.md` | 465 | `\| **Build SQL Glossary** \| `python scripts/build_sql_glossary.py` \| Extracts business terms and synonym mappings to physical columns. \|` |
+| `README.md` | 489 | `│   ├── sql_glossary.json        # High-level business concepts` |
+| `.ruff_cache/0.16.2/2751009836631811554` | 1 | `D:\DOC_LOCALMIND_\Global_Mind\scriptscheck_providers.pybuild_behavioral_atlas.pygenerate_benchmark_fixtures.pyverify_atlas.pyauto_harvest_metadata.pytest_question.pybuild_sql_relationships.pyrun_batch_eval.pymigrate_existing_docs_to_system_user.pybuild_sql_glossary.pyrun_shadow_audit.pyproduction_smoke_test.pyverify_telemetry.pysetup_db.pygenerate_behavioral_atlas.pyadversarial_smoke_test.pysql_smoke_test.pyload_mysql_dump.pyڌL}` |
+| `docs/MULTI_DB_STRUCTURE.md` | 66 | `│   │   │   ├── glossary.json           # <- config/sql_glossary.json` |
+| `docs/MULTI_DB_STRUCTURE.md` | 268 | `\| `build_sql_relationships`, `build_sql_glossary`, `build_behavioral_atlas`, `generate_behavioral_atlas` (LLM variant), `auto_harvest_metadata`, `verify_atlas` \| `scripts/db/`, each takes `--db <id>` and writes into `databases/<id>/` \|` |
+| `scripts/build_sql_glossary.py` | 4 | `Reads the existing config/sql_glossary.json (business terms) and` |
+| `scripts/build_sql_glossary.py` | 15 | `OLD_GLOSSARY_FILE = REPO / "config" / "sql_glossary.json"` |
+| `src/core/sql_column_registry.py` | 32 | `GLOSSARY_PATH = REPO_ROOT / "config" / "sql_glossary.json"` |
+| `src/core/sql_column_registry.py` | 405 | `logger.debug("Failed to load sql_glossary.json: %s", exc)` |
+| `src/stages/s12b_sql_retrieval.py` | 411 | `path = Path(__file__).resolve().parents[2] / "config" / "sql_glossary.json"` |
+| `src/utils/sql_safety.py` | 22 | `GLOSSARY_PATH = REPO_ROOT / "config" / "sql_glossary.json"` |
+| `src/utils/sql_safety.py` | 76 | `logger.debug("Failed to load sql_glossary.json: %s", exc)` |
+
+### `sql_column_glossary` (18 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `README.md` | 488 | `│   ├── sql_column_glossary.json # Domain synonyms mapped to physical columns` |
+| `docs/MULTI_DB_STRUCTURE.md` | 67 | `│   │   │   ├── column_glossary.json    # <- config/sql_column_glossary.json` |
+| `docs/sql_pipeline_enhancements.md` | 86 | `│ Solution: Disambiguated business formulas in config/sql_column_glossary.json:                 │` |
+| `docs/sql_pipeline_enhancements.md` | 161 | `- Uses `sqlglot` to parse all `maps_to` formulas in `config/sql_column_glossary.json` and confirms every referenced table and column exists in the active schema.` |
+| `docs/text_to_sql_pipeline_architecture.md` | 144 | `The pipeline maintains [`config/sql_column_glossary.json`](file:///data/shared/project/Antarkosh/config/sql_column_glossary.json)—an auto-harvested repository of **835 column mappings** and exact live database enums:` |
+| `scripts/auto_harvest_metadata.py` | 8 | `4. Updates config/sql_column_glossary.json and config/sql_relationships.json.` |
+| `scripts/auto_harvest_metadata.py` | 19 | `GLOSSARY_PATH = Path("config/sql_column_glossary.json")` |
+| `scripts/build_behavioral_atlas.py` | 16 | `GLOSSARY_PATH = ROOT_DIR / "config" / "sql_column_glossary.json"` |
+| `scripts/build_sql_glossary.py` | 6 | `config/sql_column_glossary.json mapping business terms to exact table.column paths.` |
+| `scripts/build_sql_glossary.py` | 16 | `OUT_FILE = REPO / "config" / "sql_column_glossary.json"` |
+| `scripts/generate_behavioral_atlas.py` | 28 | `INPUT_GLOSSARY_PATH = ROOT_DIR / "config" / "sql_column_glossary.json"` |
+| `src/core/sql_column_registry.py` | 33 | `COLUMN_GLOSSARY_PATH = REPO_ROOT / "config" / "sql_column_glossary.json"` |
+| `src/core/sql_column_registry.py` | 416 | `logger.debug("Failed to load sql_column_glossary.json: %s", exc)` |
+| `src/core/sql_drift_validator.py` | 20 | `GLOSSARY_FILE = REPO_ROOT / "config" / "sql_column_glossary.json"` |
+| `src/stages/s12b_sql_retrieval.py` | 437 | `path = Path(__file__).resolve().parents[2] / "config" / "sql_column_glossary.json"` |
+| `src/utils/sql_safety.py` | 23 | `COLUMN_GLOSSARY_PATH = REPO_ROOT / "config" / "sql_column_glossary.json"` |
+| `src/utils/sql_safety.py` | 88 | `logger.debug("Failed to load sql_column_glossary.json: %s", exc)` |
+| `tests/test_sql_retrieval.py` | 384 | `"""Verify that every column and table in sql_column_glossary.json and sql_relationships.json` |
+
+### `sql_relationships` (29 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `README.md` | 188 | `- Leverages `config/sql_glossary.json` (835 physical column mappings) and `config/sql_relationships.json` (162 foreign-key join paths).` |
+| `README.md` | 466 | `\| **Build SQL Relationships**\| `python scripts/build_sql_relationships.py`\| Maps multi-table foreign-key relationships into `sql_relationships.json`. \|` |
+| `README.md` | 490 | `│   ├── sql_relationships.json   # 1-hop FK join paths (162 paths)` |
+| `.ruff_cache/0.16.2/2751009836631811554` | 1 | `D:\DOC_LOCALMIND_\Global_Mind\scriptscheck_providers.pybuild_behavioral_atlas.pygenerate_benchmark_fixtures.pyverify_atlas.pyauto_harvest_metadata.pytest_question.pybuild_sql_relationships.pyrun_batch_eval.pymigrate_existing_docs_to_system_user.pybuild_sql_glossary.pyrun_shadow_audit.pyproduction_smoke_test.pyverify_telemetry.pysetup_db.pygenerate_behavioral_atlas.pyadversarial_smoke_test.pysql_smoke_test.pyload_mysql_dump.pyڌL}` |
+| `config/sql_relationships.json` | 2 | `"note": "Inferred join map for database 'Antarkosh'. The database has no explicit FOREIGN KEY constraints; these relationships are used to guide JOINs in generated SQL. Regenerate with scripts/build_sql_relationships.py.",` |
+| `docs/MULTI_DB_STRUCTURE.md` | 64 | `│   │   │   └── relationships.json      # <- config/sql_relationships.json` |
+| `docs/MULTI_DB_STRUCTURE.md` | 268 | `\| `build_sql_relationships`, `build_sql_glossary`, `build_behavioral_atlas`, `generate_behavioral_atlas` (LLM variant), `auto_harvest_metadata`, `verify_atlas` \| `scripts/db/`, each takes `--db <id>` and writes into `databases/<id>/` \|` |
+| `docs/sql_pipeline_enhancements.md` | 26 | `│ - Traverses inferred relationship graph (config/sql_relationships.json).         │` |
+| `docs/sql_pipeline_enhancements.md` | 162 | `- Validates all 294 edges in `config/sql_relationships.json`.` |
+| `docs/text_to_sql_pipeline_architecture.md` | 123 | `\|  3. 1-Hop Graph Bridge Traversal (config/sql_relationships.json):                 \|` |
+| `scripts/auto_harvest_metadata.py` | 8 | `4. Updates config/sql_column_glossary.json and config/sql_relationships.json.` |
+| `scripts/auto_harvest_metadata.py` | 20 | `RELATIONSHIPS_PATH = Path("config/sql_relationships.json")` |
+| `scripts/build_behavioral_atlas.py` | 17 | `RELS_PATH = ROOT_DIR / "config" / "sql_relationships.json"` |
+| `scripts/build_sql_relationships.py` | 1 | `"""Generate config/sql_relationships.json from a schema JSON.` |
+| `scripts/build_sql_relationships.py` | 9 | `schema reverse-engineering step) and writes them to config/sql_relationships.json,` |
+| `scripts/build_sql_relationships.py` | 13 | `python scripts/build_sql_relationships.py evals/Antarkosh/Antarkosh_schema.json` |
+| `scripts/build_sql_relationships.py` | 14 | `python scripts/build_sql_relationships.py path/to/schema.json --out config/sql_relationships.json` |
+| `scripts/build_sql_relationships.py` | 24 | `DEFAULT_OUT = REPO / "config" / "sql_relationships.json"` |
+| `scripts/build_sql_relationships.py` | 46 | `ap = argparse.ArgumentParser(description="Build sql_relationships.json from a schema JSON")` |
+| `scripts/build_sql_relationships.py` | 62 | `"scripts/build_sql_relationships.py."` |
+| `src/core/join_graph.py` | 56 | `# 2. From canonical sql_relationships.json` |
+| `src/core/result_validator.py` | 86 | `# 2. From canonical relationships registry (config/sql_relationships.json)` |
+| `src/core/sql_drift_validator.py` | 21 | `RELATIONSHIPS_FILE = REPO_ROOT / "config" / "sql_relationships.json"` |
+| `src/pipeline/schema_ingestion.py` | 170 | `# fall back to inferred relationships from config/sql_relationships.json` |
+| `src/pipeline/schema_ingestion.py` | 173 | `rel_path = Path(__file__).resolve().parents[2] / "config" / "sql_relationships.json"` |
+| `src/stages/s12b_sql_retrieval.py` | 291 | `"""Load raw relationship list from config/sql_relationships.json."""` |
+| `src/stages/s12b_sql_retrieval.py` | 292 | `path = Path(__file__).resolve().parents[2] / "config" / "sql_relationships.json"` |
+| `tests/test_sql_retrieval.py` | 52 | `pytest.skip("config/sql_relationships.json not present in this deployment")` |
+| `tests/test_sql_retrieval.py` | 384 | `"""Verify that every column and table in sql_column_glossary.json and sql_relationships.json` |
+
+### `behavioral_schema_atlas` (10 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `README.md` | 185 | `- Employs a **Behavioral Schema Atlas** (`config/behavioral_schema_atlas.json`) covering 70 enterprise tables.` |
+| `README.md` | 485 | `│   ├── behavioral_schema_atlas.json # Behavioral schema definitions (70 tables)` |
+| `docs/MULTI_DB_STRUCTURE.md` | 68 | `│   │   │   ├── behavioral_atlas.json   # <- config/behavioral_schema_atlas.json` |
+| `scripts/build_behavioral_atlas.py` | 5 | `a rich cognitive Behavioral Schema Atlas (config/behavioral_schema_atlas.json)` |
+| `scripts/build_behavioral_atlas.py` | 18 | `OUTPUT_PATH = ROOT_DIR / "config" / "behavioral_schema_atlas.json"` |
+| `scripts/generate_behavioral_atlas.py` | 5 | `architectural and behavioral instructions, and creates `config/behavioral_schema_atlas.json`.` |
+| `scripts/generate_behavioral_atlas.py` | 29 | `OUTPUT_ATLAS_PATH = ROOT_DIR / "config" / "behavioral_schema_atlas.json"` |
+| `scripts/verify_atlas.py` | 20 | `ATLAS_PATH = ROOT_DIR / "config" / "behavioral_schema_atlas.json"` |
+| `src/stages/s12b_sql_retrieval.py` | 522 | `atlas_path = Path(__file__).resolve().parent.parent.parent / "config" / "behavioral_schema_atlas.json"` |
+| `src/stages/s12b_sql_retrieval.py` | 567 | `Sourced from config/behavioral_schema_atlas.json with fallback to known` |
+
+### `Antarkosh_schema` (16 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `README.md` | 312 | `├── Antarkosh_schema.json  # Complete 70-table physical schema definition` |
+| `README.md` | 510 | `│       ├── Antarkosh_schema.json # Physical schema blueprint` |
+| `docs/MULTI_DB_STRUCTURE.md` | 63 | `│   │   │   ├── schema.json             # <- evals/Antarkosh/Antarkosh_schema.json` |
+| `evals/Antarkosh/README.md` | 34 | `- `Antarkosh_schema.json` — the 70-table schema the questions are grounded in.` |
+| `evals/Antarkosh/run_eval.py` | 46 | `SCHEMA = HERE / "Antarkosh_schema.json"` |
+| `evals/Antarkosh/baseline_v2/run_full_eval.py` | 66 | `schema_path = REPO_ROOT / "evals" / "Antarkosh" / "Antarkosh_schema.json"` |
+| `evals/Antarkosh/reports/SQL_EXPANSION_SUMMARY.md` | 63 | `All 163 questions verified with `python evals/Antarkosh/run_eval.py --offline` against `Antarkosh_schema.json` with 100% table resolution and 0 schema errors.` |
+| `scripts/build_behavioral_atlas.py` | 15 | `SCHEMA_PATH = ROOT_DIR / "evals" / "Antarkosh" / "Antarkosh_schema.json"` |
+| `scripts/build_sql_glossary.py` | 5 | `evals/Antarkosh/Antarkosh_schema.json (schema), and produces a new` |
+| `scripts/build_sql_glossary.py` | 14 | `SCHEMA_FILE = REPO / "evals" / "Antarkosh" / "Antarkosh_schema.json"` |
+| `scripts/build_sql_relationships.py` | 13 | `python scripts/build_sql_relationships.py evals/Antarkosh/Antarkosh_schema.json` |
+| `scripts/generate_behavioral_atlas.py` | 27 | `INPUT_SCHEMA_PATH = ROOT_DIR / "evals" / "Antarkosh" / "Antarkosh_schema.json"` |
+| `scripts/verify_atlas.py` | 21 | `SCHEMA_PATH = ROOT_DIR / "evals" / "Antarkosh" / "Antarkosh_schema.json"` |
+| `src/core/sql_drift_validator.py` | 19 | `SCHEMA_FILE = REPO_ROOT / "evals" / "Antarkosh" / "Antarkosh_schema.json"` |
+| `src/pipeline/schema_ingestion.py` | 77 | `"""Load table domain and metadata from evals/Antarkosh/Antarkosh_schema.json if present."""` |
+| `src/pipeline/schema_ingestion.py` | 79 | `schema_file = Path(__file__).resolve().parents[2] / "evals" / "Antarkosh" / "Antarkosh_schema.json"` |
+
+### `evals/Antarkosh` (40 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `README.md` | 305 | `Antarkosh includes an enterprise-grade evaluation suite grounded in a real **70-table ERP schema** with **163 complex real-world questions** (`evals/Antarkosh/questions.jsonl`):` |
+| `README.md` | 308 | `evals/Antarkosh/` |
+| `README.md` | 342 | `python evals/Antarkosh/run_eval.py --offline` |
+| `.github/workflows/ci.yml` | 70 | `run: python evals/Antarkosh/run_eval.py --offline` |
+| `docs/MULTI_DB_STRUCTURE.md` | 31 | `\| 7 \| **Per-database knowledge lives in global or test folders.** Schema JSON is in `evals/Antarkosh/` but production reads it; glossary, relationships and atlas are global in `config/` \| `config/`, `evals/` \|` |
+| `docs/MULTI_DB_STRUCTURE.md` | 63 | `│   │   │   ├── schema.json             # <- evals/Antarkosh/Antarkosh_schema.json` |
+| `docs/sql_pipeline_enhancements.md` | 169 | `3. `python evals/Antarkosh/run_eval.py --offline`` |
+| `docs/sql_pipeline_enhancements.md` | 182 | `- Tested across all 84 SQL/BOTH questions in `evals/Antarkosh/questions.jsonl`.` |
+| `docs/sql_pipeline_enhancements.md` | 187 | `.venv/bin/python evals/Antarkosh/run_eval.py --offline` |
+| `docs/text_to_sql_pipeline_architecture.md` | 625 | `* **Benchmark Test Suite** ([`evals/Antarkosh/reports/layman_questions_50.md`](file:///data/shared/project/Antarkosh/evals/Antarkosh/reports/layman_questions_50.md)): 50 diverse questions covering all 10 enterprise domains.` |
+| `docs/text_to_sql_pipeline_architecture.md` | 626 | `* **Batch Test Runner** ([`scripts/run_batch_eval.py`](file:///data/shared/project/Antarkosh/scripts/run_batch_eval.py)): Runs automated regression suites and outputs [`evals/Antarkosh/reports/eval_run_report.md`](file:///data/shared/project/Antarkosh/evals/Antarkosh/reports/eval_run_report.md).` |
+| `evals/Antarkosh/build_questions.py` | 26 | `Run:  python evals/Antarkosh/build_questions.py` |
+| `evals/Antarkosh/README.md` | 59 | `python evals/Antarkosh/run_eval.py --offline` |
+| `evals/Antarkosh/README.md` | 72 | `python evals/Antarkosh/run_eval.py --out evals/Antarkosh/results.json` |
+| `evals/Antarkosh/README.md` | 75 | `python evals/Antarkosh/run_eval.py --difficulty hard_twisted` |
+| `evals/Antarkosh/README.md` | 78 | `python evals/Antarkosh/run_eval.py --limit 10` |
+| `evals/Antarkosh/README.md` | 109 | `python evals/Antarkosh/build_questions.py     # regenerate questions.jsonl` |
+| `evals/Antarkosh/README.md` | 110 | `python evals/Antarkosh/run_eval.py --offline  # re-validate` |
+| `evals/Antarkosh/run_eval.py` | 15 | `python evals/Antarkosh/run_eval.py --offline` |
+| `evals/Antarkosh/run_eval.py` | 16 | `python evals/Antarkosh/run_eval.py --limit 10 --difficulty hard_twisted` |
+| `evals/Antarkosh/run_eval.py` | 17 | `python evals/Antarkosh/run_eval.py --out evals/Antarkosh/results.json` |
+| `evals/Antarkosh/baseline_v2/run_full_eval.py` | 364 | `def generate_report(self, output_dir: str = "evals/Antarkosh/results") -> None:` |
+| `evals/Antarkosh/baseline_v2/run_full_eval.py` | 462 | `default="evals/Antarkosh/questions.jsonl",` |
+| `evals/Antarkosh/baseline_v2/run_full_eval.py` | 500 | `print("\n✅ Evaluation Complete! Check 'evals/Antarkosh/results/' for reports.")` |
+| `evals/Antarkosh/reports/SQL_EXPANSION_SUMMARY.md` | 63 | `All 163 questions verified with `python evals/Antarkosh/run_eval.py --offline` against `Antarkosh_schema.json` with 100% table resolution and 0 schema errors.` |
+| `final_run_sql_pipline_eval/final_master_evaluation_report_163.md` | 31 | `\| **Batch 1** \| `gm-001` to `gm-010` \| 10 \| Phase 1: Baseline Calibration \| 68,046 \| 6,804 \| **100.0%** (10/10) \| **5 / 5** \| [Baseline Run](file:///data/shared/project/Antarkosh/evals/Antarkosh/results/full_eval_report_20260826_161142.json) \|` |
+| `final_run_sql_pipline_eval/guildline.md` | 145 | `python3 evals/Antarkosh/baseline_v2/run_full_eval.py \  --questions evals/Antarkosh/questions.jsonl \  --db` |
+| `final_run_sql_pipline_eval/spare_report_batch_2_gm011_gm020.md` | 5 | `**Evaluator Run:** [`evals/Antarkosh/results/full_eval_report_20260826_164822.json`](file:///data/shared/project/Antarkosh/evals/Antarkosh/results/full_eval_report_20260826_164822.json)` |
+| `final_run_sql_pipline_eval/spare_report_batch_3_gm021_gm040.md` | 5 | `**Evaluator Run:** [`evals/Antarkosh/results/full_eval_report_20260826_172002.json`](file:///data/shared/project/Antarkosh/evals/Antarkosh/results/full_eval_report_20260826_172002.json)` |
+| `final_run_sql_pipline_eval/spare_report_batch_4_gm041_gm060.md` | 5 | `**Evaluator Run:** [`evals/Antarkosh/results/full_eval_report_20260826_175423.json`](file:///data/shared/project/Antarkosh/evals/Antarkosh/results/full_eval_report_20260826_175423.json)` |
+| `final_run_sql_pipline_eval/spare_report_batch_5_gm061_gm080.md` | 5 | `**Evaluator Run:** [`evals/Antarkosh/results/full_eval_report_20260831_112441.json`](file:///data/shared/project/Antarkosh/evals/Antarkosh/results/full_eval_report_20260831_112441.json)` |
+| `final_run_sql_pipline_eval/spare_report_batch_6_gm081_gm100.md` | 5 | `**Evaluator Run:** [`evals/Antarkosh/results/full_eval_report_20260831_115429.json`](file:///data/shared/project/Antarkosh/evals/Antarkosh/results/full_eval_report_20260831_115429.json)` |
+| `final_run_sql_pipline_eval/spare_report_batch_7_gm101_gm130.md` | 5 | `**Evaluator Run:** [`evals/Antarkosh/results/full_eval_report_20260831_123126.json`](file:///data/shared/project/Antarkosh/evals/Antarkosh/results/full_eval_report_20260831_123126.json)` |
+| `final_run_sql_pipline_eval/spare_report_batch_8_gm131_gm163.md` | 5 | `**Evaluator Run:** [`evals/Antarkosh/results/full_eval_report_20260831_131003.json`](file:///data/shared/project/Antarkosh/evals/Antarkosh/results/full_eval_report_20260831_131003.json)` |
+| `scripts/build_sql_glossary.py` | 5 | `evals/Antarkosh/Antarkosh_schema.json (schema), and produces a new` |
+| `scripts/build_sql_relationships.py` | 13 | `python scripts/build_sql_relationships.py evals/Antarkosh/Antarkosh_schema.json` |
+| `scripts/run_batch_eval.py` | 8 | `- Generates a full markdown report: evals/Antarkosh/eval_run_report.md.` |
+| `scripts/run_batch_eval.py` | 24 | `QUESTIONS_FILE = Path("evals/Antarkosh/reports/layman_questions_50.md")` |
+| `scripts/run_batch_eval.py` | 25 | `REPORT_FILE = Path("evals/Antarkosh/reports/eval_run_report.md")` |
+| `src/pipeline/schema_ingestion.py` | 77 | `"""Load table domain and metadata from evals/Antarkosh/Antarkosh_schema.json if present."""` |
+
+### `live_data.db` (15 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `README.md` | 205 | `- Production-ready support for both SQLite (`data/live_data.db`, `Antarkosh.db`) and MySQL instances, switchable via `.env`.` |
+| `README.md` | 462 | `\| **DB Setup** \| `python scripts/setup_db.py` \| Creates the local SQLite demonstration database (`data/live_data.db`). \|` |
+| `README.md` | 496 | `│   ├── live_data.db             # Local SQLite database for Text-to-SQL` |
+| `docs/MULTI_DB_STRUCTURE.md` | 91 | `│   ├── sqlite/<db_id>.db               # replaces the single data/live_data.db` |
+| `evals/Antarkosh/README.md` | 67 | `Needs the live DB (`data/live_data.db` or MySQL via env) and provider API keys,` |
+| `evals/Antarkosh/run_eval.py` | 11 | `expected SQL-vs-document route. Needs the live DB (data/live_data.db` |
+| `frontend/assets/index-B2WxzKI1.js` | 624 | ``).map(e=>e.trim()).filter(e=>e.startsWith(`\|`)),i=[],a=[];if(n.length>=2){i=n[0].slice(1,-1).split(`\|`).map(e=>e.trim());for(let e=2;e<n.length;e++){let t=n[e].slice(1,-1).split(`\|`).map(e=>e.trim());if(t.length===i.length){let e={};i.forEach((n,r)=>{e[n]=t[r]===`NULL`?null:t[r]}),a.push(e)}}}r={query:e,columns:i,rows:a,row_count:a.length}}n=n.slice(0,o.index).trim()}else r&&(n=n.replace(/SQL Query Executed:\s*`[\s\S]+?`[\s\S]*$/,``).trim());return{mainText:n,dbPayload:r,referencesText:i}}var Y9={pre(e){let{children:t,...n}=e,r=Mte(t);return r===null?(0,W.jsx)(kte,{...n,children:t}):(0,W.jsx)(fq,{code:r})},table(e){return(0,W.jsx)(aq,{...e})}};function Pte(e,t){let[n,r]=(0,V.useState)(t?``:e);return(0,V.useEffect)(()=>{if(!t){r(e);return}if(typeof window<`u`&&window.matchMedia?.(`(prefers-reduced-motion: reduce)`)?.matches){r(e);return}r(``);let n=0,i=window.setInterval(()=>{n+=1,r(e.slice(0,n)),n>=e.length&&window.clearInterval(i)},18);return()=>window.clearInterval(i)},[t,e]),n}function Fte({message:e,index:t=0,chatId:n,isLast:r=!1,hasLaterUserMessage:i=!1,sourceQuery:a=``}){let o=q(e=>e.markMessageAsSeen),s=q(e=>e.setMessageFeedback),c=q(e=>e.regenerateMessage),l=q(e=>e.setMessageVersion),u=q(e=>e.editMessage),d=q(e=>e.loading),f=e.role===`assistant`,p=e.status===`loading`,m=e.status===`streaming`,[h,g]=(0,V.useState)(!1),[_,v]=(0,V.useState)(!1),[y,b]=(0,V.useState)(e.content\|\|``),[x,S]=(0,V.useState)(!1),[C,w]=(0,V.useState)(!1),T=(0,V.useRef)(null),E=q(e=>e.submitFeedbackComment),[D,O]=(0,V.useState)(!1),[k,A]=(0,V.useState)(``),[j,M]=(0,V.useState)(!1),[N,P]=(0,V.useState)(null),[F,I]=(0,V.useState)(!1),[L,R]=(0,V.useState)(``),z=(0,V.useRef)(null),B=(0,V.useRef)(null),ee=Pte(e.content\|\|``,f&&!p&&!!e.isNew),{mainText:te,dbPayload:ne,referencesText:re}=(0,V.useMemo)(()=>Nte(ee,e.sqlPayload),[ee,e.sqlPayload]),ie=ne?.rows\|\|[],ae=ie.length>0,oe=ne?.row_count??ie.length,se=Number(L),ce=L.trim()!==``&&Number.isInteger(se)&&se>=1&&se<=oe,le=f&&!p&&ee.length<(e.content\|\|``).length\|\|m,ue=e.feedback\|\|null,de=f&&!p&&!m&&r,fe=!f&&!d&&!i,pe=e.versions\|\|[],me=e.activeVersion??Math.max(0,pe.length-1),he=pe.length>1&&!p&&!m;(0,V.useEffect)(()=>{_\|\|b(e.content\|\|``)},[_,e.content]),(0,V.useEffect)(()=>{if(!_)return;let e=window.requestAnimationFrame(()=>{z.current?.focus(),z.current?.setSelectionRange?.(y.length,y.length)});return()=>window.cancelAnimationFrame(e)},[y.length,_]),(0,V.useEffect)(()=>()=>{B.current&&window.clearTimeout(B.current)},[]),(0,V.useLayoutEffect)(()=>{if(f\|\|_)return;let e=T.current;if(!e)return;S(!1);let t=window.requestAnimationFrame(()=>{w(e.scrollHeight-e.clientHeight>4)});return()=>window.cancelAnimationFrame(t)},[f,_,e.content]),(0,V.useEffect)(()=>{!n\|\|!e.isNew\|\|le\|\|o(n,e.id)},[n,le,o,e.id,e.isNew]);let ge=async()=>{if(e.content)try{await navigator.clipboard.writeText(e.content),g(!0),B.current&&window.clearTimeout(B.current),B.current=window.setTimeout(()=>g(!1),1500)}catch{}},_e=t=>{s(n,e.id,t),O(!0),A(``),M(!1),P(t)},ve=()=>{k.trim()&&E(n,e.id,k.trim()),O(!1),A(``),M(!1),P(null)},ye=()=>{R(String(oe)),I(!0)},be=async()=>{if(!ce)return;let e=ne.columns?.length?ne.columns:Object.keys(ie[0]\|\|{}),t=Kb(a)\|\|`Database Results`;I(!1),await ZN({title:t,columns:e,rows:ie.slice(0,se),recordCount:se})},xe=async()=>{if(!fe\|\|!n)return;let t=y.trim();if(!t\|\|t===(e.content\|\|``).trim()){v(!1),b(e.content\|\|``);return}v(!1),await u(n,e.id,t)},Se=()=>{b(e.content\|\|``),v(!1)};return e.kind===`ingestion`?(0,W.jsx)(pg.div,{className:`message message--assistant message--ingestion`,initial:{opacity:0,y:12},animate:{opacity:1,y:0},transition:{duration:.2,delay:t*.03},children:(0,W.jsx)(mq,{message:e})}):(0,W.jsx)(pg.div,{className:nq(`message`,`message--${e.role}`,{"message--loading":p}),initial:{opacity:0,y:12},animate:{opacity:1,y:0},transition:{duration:.2,delay:t*.03},children:p?(0,W.jsx)(`div`,{className:`message__assistant-body message__assistant-body--loading`,"aria-live":`polite`,children:e.thinking?.length?(0,W.jsx)(hq,{steps:e.thinking,streaming:!0}):(0,W.jsxs)(`span`,{className:`message__typing`,children:[(0,W.jsx)(`span`,{className:`loader__dot`}),(0,W.jsx)(`span`,{className:`loader__dot`}),(0,W.jsx)(`span`,{className:`loader__dot`})]})}):f?(0,W.jsxs)(`div`,{className:`message__content`,children:[ne&&re?(0,W.jsxs)(`div`,{className:`message__source-badge`,children:[(0,W.jsx)(`span`,{className:`message__source-tag message__source-tag--sql`,children:`Database`}),(0,W.jsx)(`span`,{className:`message__source-divider`,children:`·`}),(0,W.jsx)(`span`,{className:`message__source-tag message__source-tag--doc`,children:`Document`})]}):null,e.thinking?.length?(0,W.jsx)(hq,{steps:e.thinking,streaming:m}):null,(0,W.jsxs)(`div`,{className:`message__assistant-body markdown`,children:[ne\|\|re?(0,W.jsxs)(W.Fragment,{children:[te?(0,W.jsx)(dV,{remarkPlugins:[hW],rehypePlugins:[[$K,{ignoreMissing:!0}],bq],components:Y9,children:J9(te)}):null,ne?(0,W.jsx)(Ote,{payload:ne,reportTitle:a?Kb(a):`Database Results`}):null,re?(0,W.jsx)(dV,{remarkPlugins:[hW],rehypePlugins:[[$K,{ignoreMissing:!0}],bq],components:Y9,children:J9(re)}):null]}):(0,W.jsx)(dV,{remarkPlugins:[hW],rehypePlugins:[[$K,{ignoreMissing:!0}],bq],components:Y9,children:J9(ee)}),le?(0,W.jsx)(`span`,{className:`typing-cursor`,"aria-hidden":`true`}):null]}),he?(0,W.jsxs)(`div`,{className:`message__versions`,role:`group`,"aria-label":`Answer versions`,children:[(0,W.jsx)(`button`,{type:`button`,className:`message__version-nav`,onClick:()=>l(n,e.id,me-1),disabled:me<=0,"aria-label":`Previous version`,children:(0,W.jsx)(Ii,{size:14})}),(0,W.jsxs)(`span`,{className:`message__version-count`,"aria-live":`polite`,children:[me+1,`/`,pe.length]}),(0,W.jsx)(`button`,{type:`button`,className:`message__version-nav`,onClick:()=>l(n,e.id,me+1),disabled:me>=pe.length-1,"aria-label":`Next version`,children:(0,W.jsx)(Li,{size:14})})]}):null,m?null:(0,W.jsx)(_q,{usage:e.usage}),(0,W.jsx)(`div`,{className:`message__bottom-bar`,children:(0,W.jsxs)(`div`,{className:`message__actions`,"aria-label":`Answer actions`,children:[(0,W.jsx)(`button`,{type:`button`,className:nq(`message__action`,h&&`message__action--active`),onClick:ge,"aria-label":`Copy message`,title:`Copy`,children:h?(0,W.jsx)(Pi,{size:15}):(0,W.jsx)(Vi,{size:15})}),(0,W.jsx)(`button`,{type:`button`,className:nq(`message__action`,ue===`up`&&`message__action--active`),onClick:()=>_e(`up`),"aria-label":`Good response`,title:`Good response`,children:(0,W.jsx)(ba,{size:15})}),(0,W.jsx)(`button`,{type:`button`,className:nq(`message__action`,ue===`down`&&`message__action--active`),onClick:()=>_e(`down`),"aria-label":`Bad response`,title:`Bad response`,children:(0,W.jsx)(xa,{size:15})}),de?(0,W.jsx)(`button`,{type:`button`,className:`message__action`,onClick:()=>c(n,e.id),"aria-label":`Regenerate response`,title:`Regenerate`,disabled:d,children:(0,W.jsx)(la,{size:15,className:d?`spin`:``})}):null,ae?(0,W.jsx)(`button`,{type:`button`,className:`message__action`,onClick:ye,"aria-label":`Download PDF`,title:`Download PDF`,children:(0,W.jsx)(Ui,{size:15})}):null]})}),F?(0,W.jsx)(`div`,{className:`pdf-export-dialog-backdrop`,role:`presentation`,onClick:()=>I(!1),children:(0,W.jsxs)(`div`,{className:`pdf-export-dialog`,role:`dialog`,"aria-modal":`true`,"aria-labelledby":`pdf-export-dialog-title`,onClick:e=>e.stopPropagation(),children:[(0,W.jsx)(`h3`,{id:`pdf-export-dialog-title`,className:`pdf-export-dialog__title`,children:`Download data as PDF`}),(0,W.jsx)(`p`,{className:`pdf-export-dialog__label`,children:`How many records do you want to export?`}),(0,W.jsx)(`input`,{type:`number`,className:`pdf-export-dialog__input`,min:1,max:oe,value:L,onChange:e=>R(e.target.value),autoFocus:!0}),(0,W.jsxs)(`p`,{className:`pdf-export-dialog__meta`,children:[`Available records: `,oe]}),(0,W.jsxs)(`div`,{className:`pdf-export-dialog__actions`,children:[(0,W.jsx)(`button`,{type:`button`,className:`secondary-button`,onClick:()=>I(!1),children:`Cancel`}),(0,W.jsx)(`button`,{type:`button`,className:`primary-button`,onClick:be,disabled:!ce,children:`Download PDF`})]})]})}):null,D&&(0,W.jsxs)(pg.div,{className:`message__feedback-popover`,initial:{opacity:0,y:-4},animate:{opacity:1,y:0},transition:{duration:.12},children:[N===`down`?(0,W.jsxs)(W.Fragment,{children:[(0,W.jsx)(`div`,{className:`message__feedback-popover-title`,children:`What wasn't helpful?`}),(0,W.jsxs)(`div`,{className:`message__feedback-options`,children:[[`Incorrect information`,`Not relevant`,`Incomplete answer`,`Poor formatting`].map(e=>(0,W.jsx)(`button`,{type:`button`,className:nq(`message__feedback-option`,k===e&&`message__feedback-option--active`),onClick:()=>{A(e),M(!1)},children:e},e)),(0,W.jsx)(`button`,{type:`button`,className:nq(`message__feedback-option`,j&&`message__feedback-option--active`),onClick:()=>{M(!0),A(``)},children:`Other`})]}),j?(0,W.jsx)(`input`,{className:`message__feedback-other`,placeholder:`Tell us what went wrong...`,value:k,onChange:e=>A(e.target.value),autoFocus:!0}):null]}):(0,W.jsxs)(W.Fragment,{children:[(0,W.jsx)(`div`,{className:`message__feedback-popover-title`,children:`Anything you'd like to add? (optional)`}),(0,W.jsx)(`input`,{className:`message__feedback-other`,placeholder:`Tell us what you liked...`,value:k,onChange:e=>A(e.target.value),onKeyDown:e=>e.key===`Enter`&&ve(),autoFocus:!0})]}),(0,W.jsxs)(`div`,{className:`message__feedback-popover-actions`,children:[(0,W.jsx)(`button`,{type:`button`,className:`message__feedback-cancel`,onClick:()=>{O(!1),A(``),M(!1),P(null)},children:`Cancel`}),(0,W.jsx)(`button`,{type:`button`,className:`message__feedback-submit`,onClick:ve,disabled:N===`down`&&!k.trim(),children:`Submit`})]})]})]}):(0,W.jsx)(`div`,{className:`message__content`,children:_?(0,W.jsxs)(`div`,{className:`message__edit-shell`,children:[(0,W.jsx)(EP,{ref:z,className:`message__edit`,value:y,onChange:e=>b(e.target.value),onKeyDown:e=>{if(e.key===`Escape`){e.preventDefault(),Se();return}e.key!==`Enter`\|\|e.shiftKey\|\|(e.preventDefault(),xe())},minRows:3,maxRows:10}),(0,W.jsxs)(`div`,{className:`message__edit-actions`,children:[(0,W.jsxs)(`button`,{type:`button`,className:`secondary-button`,onClick:Se,children:[(0,W.jsx)(Da,{size:14}),(0,W.jsx)(`span`,{children:`Cancel`})]}),(0,W.jsxs)(`button`,{type:`button`,className:`primary-button`,onClick:xe,disabled:!y.trim()\|\|y.trim()===(e.content\|\|``).trim(),children:[(0,W.jsx)(oa,{size:14}),(0,W.jsx)(`span`,{children:`Save`})]})]})]}):(0,W.jsxs)(W.Fragment,{children:[(0,W.jsx)(`div`,{ref:T,className:nq(`message__bubble`,`markdown`,!x&&C&&`message__bubble--clamped`),children:(0,W.jsx)(dV,{remarkPlugins:[hW],rehypePlugins:[[$K,{ignoreMissing:!0}],bq],children:e.content})}),C?(0,W.jsxs)(`button`,{type:`button`,className:`message__show-more`,onClick:()=>S(e=>!e),children:[(0,W.jsx)(`span`,{children:x?`Show less`:`Show more`}),x?(0,W.jsx)(Ri,{size:13}):(0,W.jsx)(Fi,{size:13})]}):null,(0,W.jsxs)(`div`,{className:`message__actions message__actions--user`,children:[(0,W.jsx)(`button`,{type:`button`,className:nq(`message__action`,h&&`message__action--active`),onClick:ge,"aria-label":`Copy message`,title:`Copy`,children:h?(0,W.jsx)(Pi,{size:14}):(0,W.jsx)(Vi,{size:14})}),fe?(0,W.jsx)(`button`,{type:`button`,className:`message__action`,onClick:()=>v(!0),"aria-label":`Edit message`,title:`Edit`,children:(0,W.jsx)(oa,{size:14})}):null]})]})})})}var X9=[{id:`auto`,name:`Auto (Hybrid)`,tag:`Smart`,speed:`Auto`,label:`Hybrid`,description:`Use SQL + documents`,icon:da},{id:`sql`,name:`SQL Database`,tag:`Live ERP`,speed:`Fast`,label:`SQL`,description:`Query connected database`,icon:Hi},{id:`rag`,name:`Documents (RAG)`,tag:`Policies`,speed:`Docs`,label:`Documents`,description:`Search indexed files`,icon:Ji}];function Ite(e,t,n){(0,V.useEffect)(()=>{if(!n)return;let r=n=>{e.current&&!e.current.contains(n.target)&&t()},i=e=>{e.key===`Escape`&&t()};return document.addEventListener(`mousedown`,r),document.addEventListener(`keydown`,i),()=>{document.removeEventListener(`mousedown`,r),document.removeEventListener(`keydown`,i)}},[e,t,n])}function Lte(){let e=q(e=>e.searchMode)\|\|`auto`,t=q(e=>e.setSearchMode),[n,r]=(0,V.useState)(!1),i=(0,V.useRef)(null);Ite(i,()=>r(!1),n);let a=X9.find(t=>t.id===e)\|\|X9[0],o=a.icon;return(0,W.jsxs)(`div`,{className:`mode-selector`,ref:i,children:[(0,W.jsxs)(`button`,{type:`button`,className:`mode-chip`,onClick:()=>r(e=>!e),"aria-haspopup":`menu`,"aria-expanded":n,"aria-label":`Knowledge source: ${a.label}`,title:`Knowledge source: ${a.label}`,children:[(0,W.jsx)(o,{size:13,className:`mode-chip__icon`}),(0,W.jsx)(`span`,{className:`mode-chip__label`,children:a.label})]}),(0,W.jsx)(Cm,{children:n?(0,W.jsxs)(pg.div,{className:`mode-pop`,role:`menu`,initial:{opacity:0,y:4,scale:.97},animate:{opacity:1,y:0,scale:1},exit:{opacity:0,y:4,scale:.97},transition:{duration:.12},children:[(0,W.jsx)(`div`,{className:`mode-pop__header`,children:`Knowledge source`}),(0,W.jsx)(`div`,{className:`mode-pop__list`,children:X9.map(e=>{let n=e.id===a.id,i=e.icon;return(0,W.jsxs)(`button`,{type:`button`,role:`menuitemradio`,"aria-checked":n,className:`mode-pop__row ${n?`mode-pop__row--active`:``}`,onClick:()=>{t(e.id),r(!1)},children:[(0,W.jsxs)(`div`,{className:`mode-pop__row-left`,children:[(0,W.jsx)(i,{size:14,className:`mode-pop__row-icon`}),(0,W.jsxs)(`div`,{className:`mode-pop__row-text`,children:[(0,W.jsx)(`span`,{className:`mode-pop__row-name`,children:e.label}),(0,W.jsx)(`span`,{className:`mode-pop__row-desc`,children:e.description})]})]}),(0,W.jsxs)(`div`,{className:`mode-pop__row-right`,children:[(0,W.jsx)(`span`,{className:`mode-pop__row-speed`,children:e.speed}),n?(0,W.jsx)(Pi,{size:13,className:`mode-pop__row-check`}):(0,W.jsx)(`span`,{className:`mode-pop__row-spacer`})]})]},e.id)})})]}):null})]})}function Z9(e,t){let n=Number(t)\|\|0,r=Number(e)\|\|0,i=n>0?Math.min(100,Math.round(r/n*100)):0;return{pct:i,level:n<=0?`none`:i>=90?`crit`:i>=60?`warn`:`ok`,consumed:r,capacity:n}}function Rte(e){let t=[{key:`tpd`,label:`Daily Tokens`,...Z9(e.tpdUsed,e.tpdLimit)},{key:`tpm`,label:`Min Tokens`,...Z9(e.tpmUsed,e.tpmLimit)},{key:`rpm`,label:`Min Requests`,...Z9(e.rpmUsed,e.rpmLimit)},{key:`rpd`,label:`Daily Requests`,...Z9(e.rpdUsed,e.rpdLimit)}];return t.sort((e,t)=>t.pct-e.pct),t[0]}function zte({pct:e,level:t,size:n=16}){let r=2.5,i=(n-r)/2,a=2*Math.PI*i,o=Math.max(0,Math.min(100,e))/100*a;return(0,W.jsxs)(`svg`,{width:n,height:n,viewBox:`0 0 ${n} ${n}`,className:`usage-ring usage-ring--${t}`,"aria-hidden":`true`,children:[(0,W.jsx)(`circle`,{cx:n/2,cy:n/2,r:i,fill:`none`,stroke:`currentColor`,strokeOpacity:`0.25`,strokeWidth:r}),t===`none`?null:(0,W.jsx)(`circle`,{cx:n/2,cy:n/2,r:i,fill:`none`,stroke:`currentColor`,strokeWidth:r,strokeLinecap:`round`,strokeDasharray:a,strokeDashoffset:a-o,transform:`rotate(-90 ${n/2} ${n/2})`})]})}var Bte=[{id:`auto`,label:`Auto`},{id:`openrouter`,label:`OpenRouter`}];function Vte(e,t,n){(0,V.useEffect)(()=>{if(!n)return;let r=n=>{e.current&&!e.current.contains(n.target)&&t()},i=e=>{e.key===`Escape`&&t()};return document.addEventListener(`mousedown`,r),document.addEventListener(`keydown`,i),()=>{document.removeEventListener(`mousedown`,r),document.removeEventListener(`keydown`,i)}},[e,t,n])}function Hte(){let e=q(e=>e.settings),t=q(e=>e.providers),n=q(e=>e.providerUsage),r=q(e=>e.refreshProviderUsage),i=q(e=>e.updateSettings),[a,o]=(0,V.useState)(!1),s=(0,V.useRef)(null);Vte(s,()=>o(!1),a),(0,V.useEffect)(()=>{a&&r()},[a,r]);let c=t?.length?t:Bte,l=e?.provider\|\|`auto`,u=c.find(e=>e.id===l)?.label\|\|(l===`auto`?`Auto`:l),d=e=>{i({provider:e}),o(!1)};return(0,W.jsx)(`div`,{className:`provider-status`,children:(0,W.jsxs)(`div`,{className:`provider-status__picker`,ref:s,children:[(0,W.jsxs)(`button`,{type:`button`,className:`provider-status__chip`,onClick:()=>o(e=>!e),"aria-haspopup":`menu`,"aria-expanded":a,title:`Change provider`,children:[(0,W.jsx)(ha,{size:13,className:`provider-status__chip-icon`}),(0,W.jsx)(`span`,{className:`provider-status__name`,children:u}),(0,W.jsx)(Fi,{size:13,className:`provider-status__caret`})]}),(0,W.jsx)(Cm,{children:a?(0,W.jsx)(pg.div,{className:`provider-pop provider-pop--picker`,role:`menu`,initial:{opacity:0,y:6,scale:.98},animate:{opacity:1,y:0,scale:1},exit:{opacity:0,y:6,scale:.98},transition:{duration:.14},children:c.map(e=>{let t=e.id===l,r=(n\|\|[]).find(t=>t.id===e.id),i=r?Rte(r):{pct:0,level:`none`};return(0,W.jsxs)(`button`,{type:`button`,role:`menuitemradio`,"aria-checked":t,className:`provider-pop__item ${t?`provider-pop__item--active`:``}`,onClick:()=>d(e.id),children:[(0,W.jsx)(`span`,{className:`provider-pop__item-label`,children:(0,W.jsx)(`span`,{children:e.label})}),(0,W.jsx)(zte,{pct:i.pct,level:i.level,size:14})]},e.id)})}):null})]})})}var Q9=`What file formats can I upload?`,Ute=`I can read and search across these file formats: PDF, DOCX, PPTX, Excel, CSV, MD, TXT.`;function Wte(){let e=q(e=>e.activeChatId),t=q(e=>e.messagesByChatId),n=q(e=>e.draftsByChatId),r=q(e=>e.setDraft),i=q(e=>e.sendPrompt),a=q(e=>e.sendCannedPrompt),o=q(e=>e.stopGeneration),s=q(e=>e.activeRequest),c=q(e=>e.loading),l=n[e\|\|`__pending__`]\|\|``,u=(0,V.useRef)(null),d=(0,V.useRef)(null),f=!!s,[p,m]=(0,V.useState)(0),h=(0,V.useRef)(f);(0,V.useEffect)(()=>{h.current&&!f&&m(3),h.current=f},[f]),(0,V.useEffect)(()=>{if(p<=0)return;let e=window.setTimeout(()=>{m(e=>Math.max(0,e-1))},1e3);return()=>window.clearTimeout(e)},[p]);let g=(0,V.useMemo)(()=>t[e]\|\|[],[e,t]),_=g[g.length-1]?.id,v=t=>{r(e,t),u.current?.focus()};return(0,V.useEffect)(()=>{u.current?.focus()},[e]),(0,V.useLayoutEffect)(()=>{let e=document.querySelector(`.main-scroll`);if(!e)return;let t=window.requestAnimationFrame(()=>{let t=window.matchMedia(`(prefers-reduced-motion: reduce)`).matches;e.scrollTo({top:e.scrollHeight,behavior:t?`auto`:`smooth`})});return()=>window.cancelAnimationFrame(t)},[e,_,c]),(0,W.jsxs)(`section`,{className:`chat-panel`,children:[(0,W.jsx)(`div`,{className:`chat-canvas-highlight`,"aria-hidden":`true`}),(0,W.jsx)(`div`,{className:`message-stream`,children:(0,W.jsxs)(`div`,{className:`chat-panel__inner`,children:[(0,W.jsx)(Cm,{mode:`popLayout`,children:g.length?g.map((t,n)=>(0,W.jsx)(Fte,{message:t,index:n,chatId:e,hasLaterUserMessage:g.slice(n+1).some(e=>e.role===`user`),isLast:n===g.length-1,sourceQuery:g.slice(0,n).reverse().find(e=>e.role===`user`)?.content\|\|``},t.id)):(0,W.jsxs)(pg.div,{className:`hero`,initial:{opacity:0,y:12},animate:{opacity:1,y:0},transition:{duration:.2},children:[(0,W.jsx)(`h2`,{className:`hero__title`,children:`What would you like to know?`}),(0,W.jsxs)(`div`,{className:`hero__cards`,children:[(0,W.jsx)(`button`,{type:`button`,className:`hero__card`,onClick:()=>v(Q9),children:(0,W.jsx)(`span`,{className:`hero__card-question`,children:Q9})}),(0,W.jsx)(`button`,{type:`button`,className:`hero__card`,onClick:()=>v(`Show me available products`),children:(0,W.jsx)(`span`,{className:`hero__card-question`,children:`Show me available products`})}),(0,W.jsx)(`button`,{type:`button`,className:`hero__card`,onClick:()=>v(`What documents can I search?`),children:(0,W.jsx)(`span`,{className:`hero__card-question`,children:`What documents can I search?`})})]})]},`empty`)}),c&&!f?(0,W.jsx)(OP,{}):null,(0,W.jsx)(`div`,{ref:d,"aria-hidden":`true`})]})}),(0,W.jsx)(`div`,{className:`composer`,children:(0,W.jsx)(DP,{ref:u,value:l,onChange:t=>r(e,t),onSubmit:async()=>{if(f)return;let e=l.trim();e&&(e===Q9?await a(Q9,Ute):await i(e),u.current?.focus())},onStop:()=>{o(),u.current?.focus()},loading:f,disabled:f,cooldown:p,footer:(0,W.jsxs)(W.Fragment,{children:[(0,W.jsx)(Hte,{}),(0,W.jsx)(Lte,{})]})})})]})}function $9(){return(0,W.jsx)(Wte,{})}var Gte={host:`Host`,port:`Port`,database:`Database`,username:`Username`,password:`Password`,service_name:`Service name`,odbc_driver:`ODBC driver`};function Kte(){let[e,t]=(0,V.useState)(null),[n,r]=(0,V.useState)({}),[i,a]=(0,V.useState)(null),[o,s]=(0,V.useState)(``),[c,l]=(0,V.useState)(!1);if((0,V.useEffect)(()=>{Ob().then(e=>{t(e),r({engine:e.engine,host:e.host,port:e.port,database:e.database,service_name:e.service_name\|\|``,odbc_driver:e.odbc_driver\|\|``,username:e.username})}).catch(()=>t(!1))},[]),!e)return null;let u=e.engines.find(e=>e.key===n.engine)\|\|e.engines[0],d=e=>r(t=>({...t,...e})),f=t=>{let r=e.engines.find(e=>e.key===t);s(``),d({engine:t,port:r?.default_port??``,...t===`mssql`&&!n.odbc_driver?{odbc_driver:e.odbc_driver\|\|`ODBC Driver 18 for SQL Server`}:{}})},p=async e=>{a(e),s(``);try{if(e===`test`)await kb(n),si.success(`Connection works`);else{let e=await Ab(n);t(e),d({password:void 0}),si.success(`Database connection saved`,{description:`Run "Sync database schema" so Antarkosh learns the new database.`})}}catch(e){s(e.response?.data?.detail\|\|e.message\|\|`Request failed`)}finally{a(null)}};return(0,W.jsxs)(`section`,{className:`settings-card`,children:[(0,W.jsxs)(`div`,{className:`settings-card__heading`,children:[(0,W.jsx)(Hi,{size:15}),(0,W.jsx)(`h3`,{className:`settings-card__title`,children:`Database Connection`})]}),(0,W.jsx)(`p`,{className:`settings-card__desc`,children:`Admin only. Credentials are tested first, then saved to the server's configuration file.`}),(0,W.jsxs)(`div`,{className:`db-form`,children:[(0,W.jsxs)(`label`,{className:`db-form__row`,children:[(0,W.jsx)(`span`,{children:`Database type`}),(0,W.jsx)(`select`,{className:`dialog-card__input`,value:n.engine,onChange:e=>f(e.target.value),children:e.engines.map(e=>(0,W.jsxs)(`option`,{value:e.key,disabled:!e.ready&&!e.testable,children:[e.label,e.ready\|\|e.testable?``:` (coming soon)`]},e.key))})]}),u.fields.length===0?(0,W.jsx)(`p`,{className:`settings-card__desc`,children:`SQLite uses the local file data/live_data.db. No credentials needed.`}):u.fields.map(t=>(0,W.jsxs)(`label`,{className:`db-form__row`,children:[(0,W.jsx)(`span`,{children:Gte[t]\|\|t}),t===`password`?(0,W.jsxs)(`div`,{className:`db-form__password-wrap`,children:[(0,W.jsx)(`input`,{className:`dialog-card__input db-form__password-input`,type:c?`text`:`password`,autoComplete:`new-password`,placeholder:e.password_set?`•••••••• (unchanged)`:``,value:n[t]??``,onChange:e=>d({[t]:e.target.value})}),(0,W.jsx)(`button`,{type:`button`,className:`db-form__password-toggle`,onClick:()=>l(e=>!e),tabIndex:-1,"aria-label":c?`Hide password`:`Show password`,title:c?`Hide password`:`Show password`,children:c?(0,W.jsx)(Gi,{size:16}):(0,W.jsx)(Ki,{size:16})})]}):(0,W.jsx)(`input`,{className:`dialog-card__input`,type:t===`port`?`number`:`text`,autoComplete:`off`,value:n[t]??``,onChange:e=>d({[t]:e.target.value})})]},t)),o?(0,W.jsx)(`p`,{className:`sync-card__result sync-card__result--error`,children:o}):null,(0,W.jsxs)(`div`,{className:`db-form__actions`,children:[(0,W.jsxs)(`button`,{type:`button`,className:`sync-card__btn`,disabled:!!i,onClick:()=>p(`test`),children:[i===`test`?(0,W.jsx)(Xi,{size:14,className:`spin`}):null,(0,W.jsx)(`span`,{children:`Test connection`})]}),(0,W.jsxs)(`button`,{type:`button`,className:`sync-card__btn`,disabled:!!i,onClick:()=>p(`save`),children:[i===`save`?(0,W.jsx)(Xi,{size:14,className:`spin`}):null,(0,W.jsx)(`span`,{children:`Save connection`})]})]})]})]})}var qte=[{value:`light`,label:`Light`},{value:`dark`,label:`Dark`},{value:`system`,label:`System`}];function Jte({mode:e}){return(0,W.jsxs)(`span`,{className:`theme-preview theme-preview--${e}`,"aria-hidden":`true`,children:[(0,W.jsxs)(`span`,{className:`theme-preview__sidebar`,children:[(0,W.jsx)(`span`,{className:`theme-preview__brand`}),(0,W.jsx)(`span`,{className:`theme-preview__nav-item`}),(0,W.jsx)(`span`,{className:`theme-preview__nav-item`}),(0,W.jsx)(`span`,{className:`theme-preview__nav-item`})]}),(0,W.jsxs)(`span`,{className:`theme-preview__main`,children:[(0,W.jsx)(`span`,{className:`theme-preview__topbar`}),(0,W.jsxs)(`span`,{className:`theme-preview__messages`,children:[(0,W.jsx)(`span`,{className:`theme-preview__msg theme-preview__msg--assistant`}),(0,W.jsx)(`span`,{className:`theme-preview__msg theme-preview__msg--user`}),(0,W.jsx)(`span`,{className:`theme-preview__msg theme-preview__msg--assistant theme-preview__msg--short`})]}),(0,W.jsx)(`span`,{className:`theme-preview__composer`})]})]})}function Yte(){let e=q(e=>e.settings),t=q(e=>e.updateSettings),n=q(e=>e.runSchemaSync),r=q(e=>e.currentUser),[i,a]=(0,V.useState)(`idle`),[o,s]=(0,V.useState)(null),c=e\|\|{theme:`light`},l=e=>t(e);return(0,W.jsxs)(`section`,{className:`page settings-page`,children:[(0,W.jsxs)(`div`,{className:`settings-page__header`,children:[(0,W.jsx)(`h2`,{className:`settings-page__title`,children:`Settings`}),(0,W.jsx)(`p`,{className:`settings-page__subtitle`,children:`Appearance and data preferences.`})]}),(0,W.jsxs)(pg.section,{className:`settings-card`,initial:{opacity:0,y:10},animate:{opacity:1,y:0},children:[(0,W.jsxs)(`div`,{className:`settings-card__heading`,children:[(0,W.jsx)(ra,{size:15}),(0,W.jsx)(`h3`,{className:`settings-card__title`,children:`Appearance`})]}),(0,W.jsx)(`p`,{className:`settings-card__desc`,children:`Choose how Antarkosh looks.`}),(0,W.jsx)(`div`,{className:`theme-picker`,role:`radiogroup`,"aria-label":`Theme`,children:qte.map(e=>{let t=c.theme===e.value;return(0,W.jsxs)(`button`,{type:`button`,role:`radio`,"aria-checked":t,className:`theme-option ${t?`theme-option--selected`:``}`,onClick:()=>l({theme:e.value}),children:[(0,W.jsx)(Jte,{mode:e.value}),(0,W.jsxs)(`span`,{className:`theme-option__label`,children:[e.label,t?(0,W.jsx)(Pi,{size:12,strokeWidth:3,className:`theme-option__check`}):null]})]},e.value)})})]}),r===`admin`&&(0,W.jsxs)(W.Fragment,{children:[(0,W.jsxs)(pg.section,{className:`settings-card`,initial:{opacity:0,y:10},animate:{opacity:1,y:0},transition:{delay:.06},children:[(0,W.jsxs)(`div`,{className:`settings-card__heading`,children:[(0,W.jsx)(Hi,{size:15}),(0,W.jsx)(`h3`,{className:`settings-card__title`,children:`Database Sync`})]}),(0,W.jsx)(`p`,{className:`settings-card__desc`,children:`Keep Antarkosh's understanding of your database up to date.`}),(0,W.jsxs)(`div`,{className:`sync-card`,children:[(0,W.jsxs)(`div`,{className:`sync-card__meta`,children:[(0,W.jsxs)(`div`,{className:`sync-card__row`,children:[(0,W.jsx)(`span`,{className:`sync-card__label`,children:`Last sync`}),(0,W.jsx)(`span`,{className:`sync-card__value`,children:o?.last_synced?new Date(o.last_synced).toLocaleString():`-`})]}),o?.table_count==null?null:(0,W.jsxs)(`div`,{className:`sync-card__row`,children:[(0,W.jsx)(`span`,{className:`sync-card__label`,children:`Tables`}),(0,W.jsx)(`span`,{className:`sync-card__value`,children:o.table_count})]}),(0,W.jsxs)(`div`,{className:`sync-card__row`,children:[(0,W.jsx)(`span`,{className:`sync-card__label`,children:`Status`}),(0,W.jsx)(`span`,{className:`sync-card__status sync-card__status--${i===`failed`?`error`:`ok`}`,children:i===`idle`?`Ready`:i===`syncing`?`Syncing...`:i===`complete`?`Connected`:`Failed`})]})]}),(0,W.jsx)(`button`,{type:`button`,className:`sync-card__btn`,onClick:async()=>{a(`syncing`),s(null);let e=await n();if(e?.ok===!1){a(`failed`),s(null);return}a(`complete`),s(e)},disabled:i===`syncing`,children:i===`syncing`?(0,W.jsxs)(W.Fragment,{children:[(0,W.jsx)(Xi,{size:14,className:`spin`}),(0,W.jsx)(`span`,{children:`Syncing schema...`})]}):(0,W.jsx)(`span`,{children:`Sync database schema`})}),(0,W.jsx)(Cm,{children:i===`complete`?(0,W.jsxs)(pg.p,{className:`sync-card__result sync-card__result--success`,initial:{opacity:0,y:4},animate:{opacity:1,y:0},exit:{opacity:0},children:[(0,W.jsx)(zi,{size:14}),`Schema synchronized`,o?.tables_updated==null?``:` - ${o.tables_updated} tables updated`]}):i===`failed`?(0,W.jsx)(pg.p,{className:`sync-card__result sync-card__result--error`,initial:{opacity:0,y:4},animate:{opacity:1,y:0},exit:{opacity:0},children:`Sync failed. Try again.`}):null})]})]}),(0,W.jsx)(Kte,{})]})]})}function Xte(){let e=rP(q(e=>e.settings?.theme)).mode===`light`?`light`:`dark`;return(0,W.jsxs)(jr,{children:[(0,W.jsxs)(qn,{children:[(0,W.jsxs)(Gn,{element:(0,W.jsx)(Gee,{}),children:[(0,W.jsx)(Gn,{index:!0,element:(0,W.jsx)($9,{})}),(0,W.jsx)(Gn,{path:`chat`,element:(0,W.jsx)($9,{})}),(0,W.jsx)(Gn,{path:`documents`,element:(0,W.jsx)(Jee,{})}),(0,W.jsx)(Gn,{path:`settings`,element:(0,W.jsx)(Yte,{})})]}),(0,W.jsx)(Gn,{path:`*`,element:(0,W.jsx)(Un,{to:`/`,replace:!0})})]}),(0,W.jsx)(Si,{theme:e,richColors:!0,position:`top-right`,closeButton:!0,toastOptions:{style:{background:`var(--color-surface)`,color:`var(--color-text)`,border:`1px solid var(--color-border-strong)`}}})]})}var Zte=class extends V.Component{constructor(e){super(e),this.state={hasError:!1,error:null}}static getDerivedStateFromError(e){return{hasError:!0,error:e}}render(){return this.state.hasError?(0,W.jsx)(`div`,{className:`error-screen`,children:(0,W.jsxs)(`div`,{className:`card error-screen__card`,children:[(0,W.jsxs)(`p`,{className:`card__label`,children:[(0,W.jsx)(Ca,{size:14}),` Runtime Error`]}),(0,W.jsx)(`h2`,{className:`section__title`,children:`The UI hit a browser-side error`}),(0,W.jsx)(`p`,{className:`card__text`,children:`Open the browser console for the exact stack trace. The error boundary is here so the app does not disappear into a blank screen.`}),this.state.error?(0,W.jsx)(`pre`,{className:`error-screen__stack`,children:String(this.state.error?.stack\|\|this.state.error)}):null,(0,W.jsxs)(`button`,{type:`button`,className:`primary-button`,onClick:()=>window.location.reload(),children:[(0,W.jsx)(la,{size:16}),`Reload`]})]})}):this.props.children}};(0,Ur.createRoot)(document.getElementById(`root`)).render((0,W.jsx)(V.StrictMode,{children:(0,W.jsx)(Zte,{children:(0,W.jsx)(Xte,{})})})),window.addEventListener(`auth:expired`,()=>{q.getState().currentUser&&q.setState({currentUser:null,chats:[],messagesByChatId:{},activeChatId:null,documents:[],overview:null,loading:!1})});export{nw as $,mE as A,oT as B,AD as C,ME as D,SD as E,ZT as F,Zw as G,nT as H,YT as I,_w as J,qw as K,JT as L,uE as M,cE as N,jE as O,eE as P,iw as Q,KT as R,MD as S,hS as St,CD as T,tT as U,aT as V,$w as W,cw as X,uw as Y,aw as Z,zD as _,BS as _t,TO as a,WC as at,FD as b,HS as bt,uO as c,gC as ct,OO as d,uC as dt,tw as et,iO as f,lC as ft,VD as g,ZS as gt,UD as h,rC as ht,fA as i,GC as it,pE as j,hE as k,CO as l,fC as lt,JD as m,iC as mt,gA as n,qC as nt,mO as o,xC as ot,XD as p,cC as pt,Sw as q,dA as r,KC as rt,jO as s,_C as st,_A as t,JC as tt,fO as u,dC as ut,RD as v,TS as vt,DD as w,ND as x,SS as xt,ID as y,tC as yt,GT as z};` |
+| `scripts/load_mysql_dump.py` | 1 | `"""Load a phpMyAdmin / MariaDB SQL dump into data/live_data.db (SQLite).` |
+| `scripts/load_mysql_dump.py` | 24 | `DB_PATH = REPO_ROOT / "data" / "live_data.db"` |
+| `scripts/setup_db.py` | 10 | `db_path = repo_root / "data" / "live_data.db"` |
+| `src/core/config.py` | 81 | `# "sqlite" (default, uses the local live_data.db file), "mysql", "postgresql",` |
+| `src/core/db_client.py` | 24 | `DB_PATH = DATA_DIR / "live_data.db"` |
+| `src/core/db_settings.py` | 29 | `"fields": []},  # fixed file data/live_data.db for now` |
+| `tests/test_sql_dialects.py` | 175 | `db_path = tmp_path / "live_data.db"` |
+| `tests/test_sql_retrieval.py` | 102 | `db_path = tmp_path / "live_data.db"` |
+
+### `db_connection.json` (18 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `.dockerignore` | 25 | `config/db_connection.json` |
+| `.env` | 35 | `# Live database connection settings are managed directly in config/db_connection.json` |
+| `.env.example` | 32 | `# (Settings > Database Connection) is stored in config/db_connection.json instead of this` |
+| `.gitignore` | 66 | `config/db_connection.json` |
+| `docs/MULTI_DB_STRUCTURE.md` | 14 | `\| `config/db_connection.json` and `config/ingestion.json` (both gitignored, runtime-written) \| Same idea, but per database: one `config/connections.json` holding every connection by `db_id`. `ingestion.json` stays global \|` |
+| `docs/MULTI_DB_STRUCTURE.md` | 88 | `│   │                                   # replaces config/db_connection.json` |
+| `docs/MULTI_DB_STRUCTURE.md` | 213 | `Bootstrap: on first start, an existing `config/db_connection.json` (or the `DB_*` env values) is imported once as the first entry, so current deployments keep working.` |
+| `docs/MULTI_DB_STRUCTURE.md` | 223 | `\| `core/config.py` \| Typed settings; `db_*` fields incl. `db_odbc_driver`; loads `ingestion.json` and `db_connection.json` overrides \| stays; `db_*` fields reduce to bootstrap defaults \|` |
+| `docs/MULTI_DB_STRUCTURE.md` | 224 | `\| `core/db_config_file.py` \| Atomic read/write of `config/db_connection.json` \| `sql/registry.py` (reads/writes `connections.json`) \|` |
+| `docs/MULTI_DB_STRUCTURE.md` | 308 | `3. Add `connectors/`, `registry.py` and `connections.json` (import the existing `db_connection.json` on first start). The Settings dropdown selects a `db_id` instead of overwriting one global connection. The query API takes an optional `db_id`. Add `allowed_users` for databases.` |
+| `docs/MULTI_DB_STRUCTURE.md` | 312 | ``.gitignore` additions: `databases/*/learned/*` (keep `.gitkeep`), `config/connections.json`, `data/sqlite/`. `config/db_connection.json` and `config/ingestion.json` are already ignored.` |
+| `src/core/config.py` | 83 | `# config/db_connection.json (or $DB_CONFIG_FILE) and overrides these env/.env` |
+| `src/core/db_config_file.py` | 37 | `_DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "db_connection.json"` |
+| `src/core/db_config_file.py` | 41 | `"""``$DB_CONFIG_FILE`` if set, else ``config/db_connection.json``.` |
+| `src/core/db_settings.py` | 3 | `The connection is persisted in ``config/db_connection.json`` (or ``$DB_CONFIG_FILE``)` |
+| `tests/conftest.py` | 3 | `The admin-saved DB connection (config/db_connection.json) intentionally wins over` |
+| `tests/test_db_config_file.py` | 22 | `path = tmp_path / "db_connection.json"` |
+| `tests/test_db_settings.py` | 19 | `path = tmp_path / "db_connection.json"` |
+
+### `ingestion.json` (11 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `.dockerignore` | 26 | `config/ingestion.json` |
+| `.env` | 31 | `# Ingestion settings are managed directly in config/ingestion.json:` |
+| `.gitignore` | 67 | `config/ingestion.json` |
+| `docs/MULTI_DB_STRUCTURE.md` | 5 | `Updated for branch `sql_update` at commit `1640431` ("granular document access control and admin restrictions"). The first version of this doc was written against `033ecfa`. Since then the repo gained SQL Server and Oracle connection support, config isolation (`config/ingestion.json`), per-document access control, and a dedicated `chat_title` provider route.` |
+| `docs/MULTI_DB_STRUCTURE.md` | 14 | `\| `config/db_connection.json` and `config/ingestion.json` (both gitignored, runtime-written) \| Same idea, but per database: one `config/connections.json` holding every connection by `db_id`. `ingestion.json` stays global \|` |
+| `docs/MULTI_DB_STRUCTURE.md` | 89 | `│   └── ingestion.json                  # gitignored runtime file (as today)` |
+| `docs/MULTI_DB_STRUCTURE.md` | 223 | `\| `core/config.py` \| Typed settings; `db_*` fields incl. `db_odbc_driver`; loads `ingestion.json` and `db_connection.json` overrides \| stays; `db_*` fields reduce to bootstrap defaults \|` |
+| `docs/MULTI_DB_STRUCTURE.md` | 312 | ``.gitignore` additions: `databases/*/learned/*` (keep `.gitkeep`), `config/connections.json`, `data/sqlite/`. `config/db_connection.json` and `config/ingestion.json` are already ignored.` |
+| `src/core/config.py` | 247 | `"""Load auto-ingestion settings from config/ingestion.json if present."""` |
+| `src/core/config.py` | 248 | `path = CONFIG_DIR / "ingestion.json"` |
+| `src/core/config.py` | 269 | `# Ingestion settings from config/ingestion.json (if any) win over env/.env.` |
+
+### `learned_patterns` (13 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `src/core/pattern_learner.py` | 14 | `LEARNED_PATTERNS_PATH = "data/learned_patterns.jsonl"` |
+| `src/core/pattern_learner.py` | 39 | `self.learned_patterns: List[LearnedPattern] = []` |
+| `src/core/pattern_learner.py` | 46 | `self._load_learned_patterns()` |
+| `src/core/pattern_learner.py` | 49 | `def _load_learned_patterns(self):` |
+| `src/core/pattern_learner.py` | 59 | `self.learned_patterns.append(LearnedPattern(**data))` |
+| `src/core/pattern_learner.py` | 60 | `logger.info(f"Loaded {len(self.learned_patterns)} learned patterns")` |
+| `src/core/pattern_learner.py` | 94 | `self.learned_patterns.append(pattern)` |
+| `src/core/pattern_learner.py` | 220 | `for pattern in self.learned_patterns:` |
+| `src/core/pattern_learner.py` | 237 | `for pattern in self.learned_patterns:` |
+| `src/core/pattern_learner.py` | 277 | `for pattern in self.learned_patterns:` |
+| `src/stages/s12b_sql_retrieval.py` | 2085 | `learned_patterns = self._pattern_learner.get_patterns_for_query(query)` |
+| `src/stages/s12b_sql_retrieval.py` | 2086 | `if learned_patterns:` |
+| `src/stages/s12b_sql_retrieval.py` | 2088 | `pattern = learned_patterns[0]` |
+
+### `learning_metrics` (1 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `src/core/pattern_learner.py` | 15 | `LEARNING_METRICS_PATH = "data/learning_metrics.json"` |
+
+### `schema_drift_log` (1 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `src/core/schema_monitor.py` | 15 | `DRIFT_LOG_PATH = "data/schema_drift_log.jsonl"` |
+
+### `failed_queries` (14 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `docs/MULTI_DB_STRUCTURE.md` | 76 | `│   │   │   ├── failed_queries.jsonl    # failure_capture` |
+| `scripts/analytics/baseline_aggregator.py` | 32 | `failed_queries: int = 0` |
+| `scripts/analytics/baseline_aggregator.py` | 168 | `failed_queries=failed_count,` |
+| `scripts/analytics/generate_baseline_report.py` | 34 | `f"- Failure Rate: **{metrics.failure_rate:.2f}%** ({metrics.failed_queries} failed)",` |
+| `scripts/golden/ingest_failures.py` | 1 | `"""Ingest real failure records from failed_queries.jsonl, scrub PII, and generate draft golden cases."""` |
+| `scripts/golden/ingest_failures.py` | 15 | `DEFAULT_INPUT_FILE = PROJECT_ROOT / "data" / "failed_queries.jsonl"` |
+| `scripts/golden/ingest_failures.py` | 111 | `parser.add_argument("--input", type=str, default=str(DEFAULT_INPUT_FILE), help="Input failed_queries.jsonl path")` |
+| `src/utils/failure_capture.py` | 17 | `DEFAULT_FAILURE_LOG_FILE = DATA_DIR / "failed_queries.jsonl"` |
+| `src/utils/failure_capture.py` | 31 | `Appends structured failure details to data/failed_queries.jsonl.` |
+| `tests/test_baseline_tooling.py` | 61 | `assert metrics.failed_queries == 1` |
+| `tests/test_failure_capture.py` | 41 | `target_file = tmp_path / "failed_queries.jsonl"` |
+| `tests/test_golden_set.py` | 88 | `"""Verify conversion from failed_queries.jsonl to draft_cases.json."""` |
+| `tests/test_integration_phases_0_to_3.py` | 55 | `test_failure_file = tmp_path / "failed_queries.jsonl"` |
+| `tests/test_integration_phases_0_to_3.py` | 151 | `assert metrics.failed_queries == 1` |
+
+### `pipeline_metrics.jsonl` (3 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `docs/MULTI_DB_STRUCTURE.md` | 77 | `│   │   │   └── pipeline_metrics.jsonl` |
+| `scripts/run_shadow_audit.py` | 27 | `PROD_METRICS_FILE = Path(__file__).resolve().parent.parent / "data" / "pipeline_metrics.jsonl"` |
+| `src/core/pipeline_metrics.py` | 28 | `METRICS_FILE = DATA_DIR / "pipeline_metrics.jsonl"` |
+
+### `sql_pattern_library` (2 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `docs/MULTI_DB_STRUCTURE.md` | 32 | `\| 8 \| **Learning files referenced but absent.** `sql_pattern_library.json`, `schema_atlas.json`, `experiments.yaml` do not exist; outputs go to global `data/*.jsonl` \| `pattern_learner`, `schema_monitor`, `ab_test_engine` \|` |
+| `src/core/pattern_learner.py` | 37 | `def __init__(self, static_patterns_path: str = "config/sql_pattern_library.json"):` |
+
+### `schema_atlas.json` (12 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `README.md` | 185 | `- Employs a **Behavioral Schema Atlas** (`config/behavioral_schema_atlas.json`) covering 70 enterprise tables.` |
+| `README.md` | 485 | `│   ├── behavioral_schema_atlas.json # Behavioral schema definitions (70 tables)` |
+| `docs/MULTI_DB_STRUCTURE.md` | 32 | `\| 8 \| **Learning files referenced but absent.** `sql_pattern_library.json`, `schema_atlas.json`, `experiments.yaml` do not exist; outputs go to global `data/*.jsonl` \| `pattern_learner`, `schema_monitor`, `ab_test_engine` \|` |
+| `docs/MULTI_DB_STRUCTURE.md` | 68 | `│   │   │   ├── behavioral_atlas.json   # <- config/behavioral_schema_atlas.json` |
+| `scripts/build_behavioral_atlas.py` | 5 | `a rich cognitive Behavioral Schema Atlas (config/behavioral_schema_atlas.json)` |
+| `scripts/build_behavioral_atlas.py` | 18 | `OUTPUT_PATH = ROOT_DIR / "config" / "behavioral_schema_atlas.json"` |
+| `scripts/generate_behavioral_atlas.py` | 5 | `architectural and behavioral instructions, and creates `config/behavioral_schema_atlas.json`.` |
+| `scripts/generate_behavioral_atlas.py` | 29 | `OUTPUT_ATLAS_PATH = ROOT_DIR / "config" / "behavioral_schema_atlas.json"` |
+| `scripts/verify_atlas.py` | 20 | `ATLAS_PATH = ROOT_DIR / "config" / "behavioral_schema_atlas.json"` |
+| `src/core/schema_monitor.py` | 14 | `SCHEMA_ATLAS_PATH = "config/schema_atlas.json"` |
+| `src/stages/s12b_sql_retrieval.py` | 522 | `atlas_path = Path(__file__).resolve().parent.parent.parent / "config" / "behavioral_schema_atlas.json"` |
+| `src/stages/s12b_sql_retrieval.py` | 567 | `Sourced from config/behavioral_schema_atlas.json with fallback to known` |
+
+### `experiments.yaml` (2 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `docs/MULTI_DB_STRUCTURE.md` | 32 | `\| 8 \| **Learning files referenced but absent.** `sql_pattern_library.json`, `schema_atlas.json`, `experiments.yaml` do not exist; outputs go to global `data/*.jsonl` \| `pattern_learner`, `schema_monitor`, `ab_test_engine` \|` |
+| `src/core/ab_test_engine.py` | 16 | `EXPERIMENTS_CONFIG_PATH = "config/experiments.yaml"` |
+
+### `acronym_expansions` (6 references)
+
+| File | Line | Snippet |
+|---|---|---|
+| `docs/MULTI_DB_STRUCTURE.md` | 84 | `│   ├── acronym_expansions.json         # document RAG, not DB-specific` |
+| `src/stages/s12_s13_s14_retrieval.py` | 45 | `def _get_acronym_expansions() -> dict[str, str]:` |
+| `src/stages/s12_s13_s14_retrieval.py` | 48 | `expansion_path = Path(__file__).resolve().parent.parent.parent / "config" / "acronym_expansions.json"` |
+| `src/stages/s12_s13_s14_retrieval.py` | 63 | `expansions = _get_acronym_expansions()` |
+| `tests/test_hybrid_evaluation_suite.py` | 134 | `from src.stages.s12_s13_s14_retrieval import _expand_query_acronyms, _get_acronym_expansions` |
+| `tests/test_hybrid_evaluation_suite.py` | 135 | `expansions = _get_acronym_expansions()` |
+
+## (c) patch()/monkeypatch and Dynamic Imports referencing src.*
+
+Total occurrences: 59
+
+| File | Line | Target | Snippet |
+|---|---|---|---|
+| `tests/test_alpha_auth_and_isolation.py` | 281 | `src.core.ingestion_registry.IngestionRegistry.get_all` | `with patch("src.core.ingestion_registry.IngestionRegistry.get_all", return_value=test_registry.get_all()), \` |
+| `tests/test_alpha_auth_and_isolation.py` | 282 | `src.core.ingestion_registry.IngestionRegistry.get_by_document_id` | `patch("src.core.ingestion_registry.IngestionRegistry.get_by_document_id", side_effect=test_registry.get_by_document_id):` |
+| `tests/test_alpha_auth_and_isolation.py` | 319 | `src.core.ingestion_registry.IngestionRegistry.get_all` | `with patch("src.core.ingestion_registry.IngestionRegistry.get_all", side_effect=test_registry.get_all), \` |
+| `tests/test_alpha_auth_and_isolation.py` | 320 | `src.core.ingestion_registry.IngestionRegistry.get_by_document_id` | `patch("src.core.ingestion_registry.IngestionRegistry.get_by_document_id", side_effect=test_registry.get_by_document_id), \` |
+| `tests/test_alpha_auth_and_isolation.py` | 321 | `src.core.ingestion_registry.IngestionRegistry.update_document_access` | `patch("src.core.ingestion_registry.IngestionRegistry.update_document_access", side_effect=test_registry.update_document_access):` |
+| `tests/test_alpha_auth_and_isolation.py` | 438 | `src.core.ingestion_registry.IngestionRegistry.get_active` | `with patch("src.core.ingestion_registry.IngestionRegistry.get_active", side_effect=test_reg.get_active):` |
+| `tests/test_alpha_auth_and_isolation.py` | 508 | `src.core.ingestion_registry.IngestionRegistry.get_all` | `with patch("src.core.ingestion_registry.IngestionRegistry.get_all", return_value=test_registry.get_all()), \` |
+| `tests/test_alpha_auth_and_isolation.py` | 509 | `src.core.ingestion_registry.IngestionRegistry.get_by_document_id` | `patch("src.core.ingestion_registry.IngestionRegistry.get_by_document_id", side_effect=test_registry.get_by_document_id), \` |
+| `tests/test_alpha_auth_and_isolation.py` | 510 | `src.core.ingestion_registry.IngestionRegistry.update_document_access` | `patch("src.core.ingestion_registry.IngestionRegistry.update_document_access", side_effect=test_registry.update_document_access):` |
+| `tests/test_delta_repair_wiring.py` | 159 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=lambda flag: flag == "delta_repair_enabled"):` |
+| `tests/test_delta_repair_wiring.py` | 177 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", return_value=False):` |
+| `tests/test_delta_repair_wiring.py` | 199 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_empty_result_classifier.py` | 101 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override):` |
+| `tests/test_empty_result_classifier.py` | 147 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override):` |
+| `tests/test_fast_path.py` | 100 | `src.utils.fast_path.DISABLED_TEMPLATES` | `monkeypatch.setattr("src.utils.fast_path.DISABLED_TEMPLATES", {QueryType.SUM})` |
+| `tests/test_fast_path.py` | 125 | `src.stages.s12_s13_s14_retrieval.is_feature_enabled` | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_fast_path.py` | 157 | `src.stages.s12_s13_s14_retrieval.is_feature_enabled` | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_integration_phases_0_to_3.py` | 58 | `src.utils.telemetry.TELEMETRY_FILE` | `monkeypatch.setattr("src.utils.telemetry.TELEMETRY_FILE", test_telemetry_file)` |
+| `tests/test_integration_phases_0_to_3.py` | 59 | `src.utils.failure_capture.DEFAULT_FAILURE_LOG_FILE` | `monkeypatch.setattr("src.utils.failure_capture.DEFAULT_FAILURE_LOG_FILE", test_failure_file)` |
+| `tests/test_integration_phases_12_to_13.py` | 94 | `src.stages.s12_s13_s14_retrieval.is_feature_enabled` | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True), \` |
+| `tests/test_integration_phases_12_to_13.py` | 95 | `src.stages.s12_s13_s14_retrieval.log_telemetry` | `patch("src.stages.s12_s13_s14_retrieval.log_telemetry", side_effect=mock_log):` |
+| `tests/test_integration_phases_12_to_13.py` | 142 | `src.stages.s12_s13_s14_retrieval.is_feature_enabled` | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True), \` |
+| `tests/test_integration_phases_12_to_13.py` | 143 | `src.stages.s12_s13_s14_retrieval.log_telemetry` | `patch("src.stages.s12_s13_s14_retrieval.log_telemetry", side_effect=mock_log):` |
+| `tests/test_integration_phases_12_to_13.py` | 193 | `src.stages.s12_s13_s14_retrieval.is_feature_enabled` | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True), \` |
+| `tests/test_integration_phases_12_to_13.py` | 194 | `src.stages.s12_s13_s14_retrieval.log_telemetry` | `patch("src.stages.s12_s13_s14_retrieval.log_telemetry", side_effect=mock_log):` |
+| `tests/test_integration_phases_12_to_13.py` | 238 | `src.utils.feature_flags.is_feature_enabled` | `with patch("src.utils.feature_flags.is_feature_enabled", side_effect=lambda flag: flag == "provider_routing_v2_enabled"), \` |
+| `tests/test_integration_phases_12_to_13.py` | 239 | `src.core.provider_client.log_telemetry` | `patch("src.core.provider_client.log_telemetry", side_effect=mock_log):` |
+| `tests/test_integration_phases_12_to_13.py` | 329 | `src.stages.s12_s13_s14_retrieval.is_feature_enabled` | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", side_effect=lambda flag: flags.get(flag, False)):` |
+| `tests/test_integration_phases_12_to_14.py` | 68 | `src.stages.s12_s13_s14_retrieval.is_feature_enabled` | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_integration_phases_12_to_14.py` | 89 | `src.stages.s12_s13_s14_retrieval.is_feature_enabled` | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_integration_phases_12_to_14.py` | 139 | `src.core.provider_client.log_telemetry` | `with patch("src.core.provider_client.log_telemetry", side_effect=mock_log_telemetry), \` |
+| `tests/test_integration_phases_12_to_14.py` | 140 | `src.utils.feature_flags.is_feature_enabled` | `patch("src.utils.feature_flags.is_feature_enabled", return_value=True):` |
+| `tests/test_integration_phases_4_to_7.py` | 86 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_integration_phases_4_to_7.py` | 133 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_integration_phases_8_to_11.py` | 152 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override), \` |
+| `tests/test_integration_phases_8_to_11.py` | 153 | `src.stages.s12b_sql_retrieval.capture_sql_failure` | `patch("src.stages.s12b_sql_retrieval.capture_sql_failure", side_effect=mock_capture):` |
+| `tests/test_integration_phases_8_to_11.py` | 202 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override), \` |
+| `tests/test_integration_phases_8_to_11.py` | 203 | `src.stages.s12b_sql_retrieval.capture_sql_failure` | `patch("src.stages.s12b_sql_retrieval.capture_sql_failure", side_effect=mock_capture):` |
+| `tests/test_integration_phases_8_to_11.py` | 252 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override):` |
+| `tests/test_provider_routing.py` | 78 | `src.utils.feature_flags.is_feature_enabled` | `with patch("src.utils.feature_flags.is_feature_enabled", side_effect=lambda flag: flag == "provider_routing_v2_enabled"):` |
+| `tests/test_provider_routing.py` | 103 | `src.utils.feature_flags.is_feature_enabled` | `with patch("src.utils.feature_flags.is_feature_enabled", side_effect=lambda flag: flag == "provider_routing_v2_enabled"):` |
+| `tests/test_provider_routing.py` | 136 | `src.utils.feature_flags.is_feature_enabled` | `with patch("src.utils.feature_flags.is_feature_enabled", side_effect=lambda flag: flag == "provider_routing_v2_enabled"):` |
+| `tests/test_provider_routing.py` | 162 | `src.utils.feature_flags.is_feature_enabled` | `with patch("src.utils.feature_flags.is_feature_enabled", return_value=False):` |
+| `tests/test_qdrant_service.py` | 46 | `src.core.qdrant_service.is_qdrant_ready` | `with patch("src.core.qdrant_service.is_qdrant_ready", new=AsyncMock(return_value=True)):` |
+| `tests/test_schema_budget.py` | 166 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", return_value=False):` |
+| `tests/test_schema_budget.py` | 167 | `src.stages.s12b_sql_retrieval.log_telemetry` | `with patch("src.stages.s12b_sql_retrieval.log_telemetry") as mock_log:` |
+| `tests/test_schema_budget.py` | 178 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=lambda f: f == "token_budget_enabled"):` |
+| `tests/test_schema_budget.py` | 179 | `src.stages.s12b_sql_retrieval.log_telemetry` | `with patch("src.stages.s12b_sql_retrieval.log_telemetry") as mock_log:` |
+| `tests/test_schema_compactor.py` | 170 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=lambda flag: False):` |
+| `tests/test_schema_compactor.py` | 183 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override):` |
+| `tests/test_schema_compactor.py` | 184 | `src.stages.s12b_sql_retrieval.log_telemetry` | `with patch("src.stages.s12b_sql_retrieval.log_telemetry") as mock_log:` |
+| `tests/test_session_auth_and_acl.py` | 76 | `src.api.query.QueryPipeline` | `monkeypatch.setattr("src.api.query.QueryPipeline", lambda *a, **k: FakePipeline())` |
+| `tests/test_session_auth_and_acl.py` | 115 | `src.core.ingestion_registry.IngestionRegistry.get_active` | `with patch("src.core.ingestion_registry.IngestionRegistry.get_active", side_effect=reg.get_active):` |
+| `tests/test_sql_privacy_new.py` | 61 | `src.stages.s12_s13_s14_retrieval.is_feature_enabled` | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", side_effect=real):` |
+| `tests/test_sql_privacy_new.py` | 73 | `src.stages.s12_s13_s14_retrieval.is_feature_enabled` | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", side_effect=real):` |
+| `tests/test_sql_retrieval.py` | 365 | `src.pipeline.schema_ingestion.run_readonly_query` | `monkeypatch.setattr("src.pipeline.schema_ingestion.run_readonly_query", mock_run)` |
+| `tests/test_sql_safety.py` | 186 | `src.stages.s12b_sql_retrieval.is_feature_enabled` | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override):` |
+| `tests/test_telemetry.py` | 44 | `src.utils.telemetry._load_flags_from_yaml` | `monkeypatch.setattr("src.utils.telemetry._load_flags_from_yaml", lambda: {})` |
+| `tests/test_telemetry.py` | 103 | `src.utils.feature_flags._load_flags_from_yaml` | `monkeypatch.setattr("src.utils.feature_flags._load_flags_from_yaml", lambda: {})` |
+
+## (d) Importers for Modules in Placement Table
+
+### `src.core.db_client` (24 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `scripts/adversarial_smoke_test.py` | 4 | `from src.core.db_client import run_readonly_query` |
+| `scripts/auto_harvest_metadata.py` | 16 | `from src.core.db_client import run_readonly_query` |
+| `scripts/test_question.py` | 17 | `from src.core.db_client import run_readonly_query` |
+| `src/core/db_settings.py` | 200 | `from src.core.db_client import DB_PATH` |
+| `src/pipeline/schema_ingestion.py` | 19 | `from src.core.db_client import run_readonly_query` |
+| `src/stages/s12b_sql_retrieval.py` | 24 | `from src.core.db_client import run_readonly_query` |
+| `tests/test_hybrid_evaluation_suite.py` | 17 | `from src.core.db_client import run_readonly_query` |
+| `tests/test_postgres_dialect.py` | 121 | `from src.core import db_client` |
+| `tests/test_postgres_dialect.py` | 183 | `from src.core.db_client import run_readonly_query` |
+| `tests/test_postgres_dialect.py` | 190 | `from src.core.db_client import run_readonly_query` |
+| `tests/test_postgres_dialect.py` | 202 | `from src.core.db_client import run_readonly_query` |
+| `tests/test_postgres_dialect.py` | 209 | `from src.core.db_client import _execute` |
+| `tests/test_postgres_dialect.py` | 216 | `from src.core import db_client` |
+| `tests/test_sql_dialects.py` | 183 | `import src.core.db_client as db_client_mod` |
+| `tests/test_sql_dialects.py` | 191 | `from src.core.db_client import run_readonly_query` |
+| `tests/test_sql_dialects.py` | 198 | `from src.core.db_client import run_readonly_query` |
+| `tests/test_sql_dialects.py` | 208 | `from src.core.db_client import run_readonly_query` |
+| `tests/test_sql_dialects.py` | 209 | `import src.core.db_client as db_client_mod` |
+| `tests/test_sql_dialects.py` | 216 | `import src.core.db_client as db_client_mod` |
+| `tests/test_sql_dialects.py` | 223 | `import src.core.db_client as db_client_mod` |
+| `tests/test_sql_dialects.py` | 256 | `from src.core.db_client import run_readonly_query` |
+| `tests/test_sql_dialects.py` | 262 | `from src.core.db_client import run_readonly_query` |
+| `tests/test_sql_dialects.py` | 277 | `from src.core.db_client import run_readonly_query` |
+| `tests/test_sql_retrieval.py` | 296 | `import src.core.db_client as db_client_mod` |
+
+### `src.core.db_settings` (3 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/api/ui.py` | 18 | `from src.core import db_settings` |
+| `tests/test_db_settings.py` | 13 | `import src.core.db_settings as dbs` |
+| `tests/test_postgres_dialect.py` | 229 | `import src.core.db_settings as dbs` |
+
+### `src.core.db_config_file` (3 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/core/config.py` | 13 | `from src.core.db_config_file import apply_to as _apply_db_config_file` |
+| `src/core/db_settings.py` | 14 | `from src.core import db_config_file` |
+| `tests/test_db_config_file.py` | 15 | `from src.core import db_config_file as cf` |
+
+### `src.core.sql_dialects` (5 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/core/db_client.py` | 19 | `from src.core.sql_dialects import get_dialect_profile` |
+| `src/pipeline/schema_ingestion.py` | 20 | `from src.core.sql_dialects import get_dialect_profile, SQLDialectProfile` |
+| `src/stages/s12b_sql_retrieval.py` | 28 | `from src.core.sql_dialects import SQLDialectProfile, get_dialect_profile` |
+| `tests/test_postgres_dialect.py` | 18 | `from src.core.sql_dialects import DIALECTS, get_dialect_profile` |
+| `tests/test_sql_dialects.py` | 19 | `from src.core.sql_dialects import DIALECTS, SQLDialectProfile, get_dialect_profile` |
+
+### `src.core.confidence_scorer` (1 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/stages/s12b_sql_retrieval.py` | 31 | `from src.core.confidence_scorer import ConfidenceScorer, ConfidenceBreakdown` |
+
+### `src.core.result_validator` (1 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/stages/s12b_sql_retrieval.py` | 29 | `from src.core.result_validator import ResultValidator, ValidationSeverity` |
+
+### `src.core.join_graph` (0 importer lines)
+
+_No direct importers found._
+
+### `src.core.sql_column_registry` (4 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `evals/Antarkosh/baseline_v2/run_full_eval.py` | 33 | `from src.core.sql_column_registry import ColumnRegistry` |
+| `src/stages/s12b_sql_retrieval.py` | 27 | `from src.core.sql_column_registry import ColumnRegistry` |
+| `tests/test_postgres_dialect.py` | 17 | `from src.core.sql_column_registry import ColumnRegistry` |
+| `tests/test_sql_column_validation.py` | 4 | `from src.core.sql_column_registry import ColumnRegistry` |
+
+### `src.core.sql_drift_validator` (1 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `tests/test_sql_retrieval.py` | 386 | `from src.core.sql_drift_validator import validate_glossary_and_relationships` |
+
+### `src.core.pattern_learner` (1 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/stages/s12b_sql_retrieval.py` | 30 | `from src.core.pattern_learner import PatternLearner` |
+
+### `src.core.schema_monitor` (0 importer lines)
+
+_No direct importers found._
+
+### `src.core.ab_test_engine` (0 importer lines)
+
+_No direct importers found._
+
+### `src.core.pipeline_metrics` (3 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/api/ui.py` | 22 | `from src.core.pipeline_metrics import get_score_summary, log_event as _log_pipeline_event` |
+| `src/pipeline/query.py` | 14 | `from src.core.pipeline_metrics import log_event as _log_pipeline_event` |
+| `src/stages/s12b_sql_retrieval.py` | 25 | `from src.core.pipeline_metrics import log_event as _log_pipeline_event` |
+
+### `src.core.context_gatekeeper` (0 importer lines)
+
+_No direct importers found._
+
+### `src.core.ingestion_registry` (28 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/api/ui.py` | 634 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `src/api/ui.py` | 666 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `src/api/ui.py` | 692 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `src/api/ui.py` | 731 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `src/api/ui.py` | 750 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `src/api/upload.py` | 217 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `src/pipeline/ingestion.py` | 20 | `from src.core.ingestion_registry import IngestionRegistry, RegistryStatus` |
+| `src/pipeline/query.py` | 779 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `src/pipeline/query.py` | 849 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `src/stages/s12_s13_s14_retrieval.py` | 130 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `tests/test_alpha_auth_and_isolation.py` | 31 | `from src.core.ingestion_registry import IngestionRegistry, RegistryStatus` |
+| `tests/test_alpha_auth_and_isolation.py` | 281 | `with patch("src.core.ingestion_registry.IngestionRegistry.get_all", return_value=test_registry.get_all()), \` |
+| `tests/test_alpha_auth_and_isolation.py` | 282 | `patch("src.core.ingestion_registry.IngestionRegistry.get_by_document_id", side_effect=test_registry.get_by_document_id):` |
+| `tests/test_alpha_auth_and_isolation.py` | 319 | `with patch("src.core.ingestion_registry.IngestionRegistry.get_all", side_effect=test_registry.get_all), \` |
+| `tests/test_alpha_auth_and_isolation.py` | 320 | `patch("src.core.ingestion_registry.IngestionRegistry.get_by_document_id", side_effect=test_registry.get_by_document_id), \` |
+| `tests/test_alpha_auth_and_isolation.py` | 321 | `patch("src.core.ingestion_registry.IngestionRegistry.update_document_access", side_effect=test_registry.update_document_access):` |
+| `tests/test_alpha_auth_and_isolation.py` | 438 | `with patch("src.core.ingestion_registry.IngestionRegistry.get_active", side_effect=test_reg.get_active):` |
+| `tests/test_alpha_auth_and_isolation.py` | 508 | `with patch("src.core.ingestion_registry.IngestionRegistry.get_all", return_value=test_registry.get_all()), \` |
+| `tests/test_alpha_auth_and_isolation.py` | 509 | `patch("src.core.ingestion_registry.IngestionRegistry.get_by_document_id", side_effect=test_registry.get_by_document_id), \` |
+| `tests/test_alpha_auth_and_isolation.py` | 510 | `patch("src.core.ingestion_registry.IngestionRegistry.update_document_access", side_effect=test_registry.update_document_access):` |
+| `tests/test_ingestion_concurrency.py` | 22 | `from src.core.ingestion_registry import IngestionRegistry  # noqa: E402` |
+| `tests/test_ingestion_registry.py` | 14 | `from src.core.ingestion_registry import IngestionRegistry, RegistryStatus` |
+| `tests/test_ingestion_registry_embedding.py` | 18 | `from src.core.ingestion_registry import IngestionRegistry, RegistryStatus  # noqa: E402` |
+| `tests/test_local_models.py` | 193 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `tests/test_local_pipeline_e2e.py` | 26 | `from src.core.ingestion_registry import IngestionRegistry  # noqa: E402` |
+| `tests/test_pipeline_e2e_integration.py` | 65 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `tests/test_session_auth_and_acl.py` | 109 | `from src.core.ingestion_registry import IngestionRegistry` |
+| `tests/test_session_auth_and_acl.py` | 115 | `with patch("src.core.ingestion_registry.IngestionRegistry.get_active", side_effect=reg.get_active):` |
+
+### `src.core.metadata_store` (9 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/core/ingestion_registry.py` | 23 | `its storage; it delegates to a :class:`~src.core.metadata_store.MetadataBackend`` |
+| `src/core/ingestion_registry.py` | 65 | `from src.core.metadata_store import MetadataBackend, create_metadata_backend` |
+| `src/core/ingestion_registry.py` | 122 | `from src.core.metadata_store import JsonMetadataBackend` |
+| `tests/test_file_lock.py` | 64 | `from src.core.metadata_store import JsonMetadataBackend` |
+| `tests/test_ingestion_registry.py` | 15 | `from src.core.metadata_store import JsonMetadataBackend` |
+| `tests/test_ingestion_registry.py` | 272 | `from src.core.metadata_store import migrate_registry` |
+| `tests/test_ingestion_registry.py` | 298 | `from src.core.metadata_store import migrate_registry` |
+| `tests/test_local_models.py` | 356 | `from src.core import metadata_store` |
+| `tests/test_local_qdrant_integration.py` | 161 | `from src.core import metadata_store` |
+
+### `src.core.confidence` (4 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/stages/s04_ocr.py` | 20 | `from src.core.confidence import check_ocr_confidence` |
+| `src/stages/s06_tables.py` | 20 | `from src.core.confidence import check_table_extraction` |
+| `src/stages/s12b_sql_retrieval.py` | 31 | `from src.core.confidence_scorer import ConfidenceScorer, ConfidenceBreakdown` |
+| `tests/test_stages.py` | 15 | `from src.core.confidence import check_ocr_confidence, check_table_extraction, texts_agree` |
+
+### `src.utils.sql_safety` (9 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `evals/Antarkosh/baseline_v2/run_full_eval.py` | 34 | `from src.utils.sql_safety import (` |
+| `src/core/db_client.py` | 63 | `from src.utils.sql_safety import check_cartesian_explosion` |
+| `src/stages/s12b_sql_retrieval.py` | 47 | `from src.utils.sql_safety import (` |
+| `src/utils/__init__.py` | 44 | `from src.utils.sql_safety import (` |
+| `tests/test_integration_phases_0_to_3.py` | 12 | `from src.utils.sql_safety import is_destructive_sql, parse_sql, validate_tables_and_columns` |
+| `tests/test_integration_phases_12_to_13.py` | 33 | `from src.utils.sql_safety import validate_sql_safety` |
+| `tests/test_integration_phases_8_to_11.py` | 28 | `from src.utils.sql_safety import is_destructive_sql, validate_sql_safety` |
+| `tests/test_postgres_dialect.py` | 22 | `from src.utils.sql_safety import check_cartesian_explosion, is_destructive_sql` |
+| `tests/test_sql_safety.py` | 14 | `from src.utils.sql_safety import (` |
+
+### `src.utils.sql_privacy` (1 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/pipeline/query.py` | 31 | `from src.utils.sql_privacy import sanitize_assistant_turn` |
+
+### `src.utils.empty_result_classifier` (4 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/stages/s12b_sql_retrieval.py` | 38 | `from src.utils.empty_result_classifier import classify_empty_result` |
+| `src/utils/__init__.py` | 9 | `from src.utils.empty_result_classifier import (` |
+| `tests/test_empty_result_classifier.py` | 13 | `from src.utils.empty_result_classifier import (` |
+| `tests/test_integration_phases_8_to_11.py` | 20 | `from src.utils.empty_result_classifier import (` |
+
+### `src.utils.schema_compactor` (5 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/stages/s12b_sql_retrieval.py` | 45 | `from src.utils.schema_compactor import compact_ddl, extract_join_hints` |
+| `src/utils/__init__.py` | 42 | `from src.utils.schema_compactor import AUDIT_COLUMNS, compact_ddl, extract_join_hints` |
+| `tests/test_integration_phases_12_to_13.py` | 32 | `from src.utils.schema_compactor import compact_ddl` |
+| `tests/test_integration_phases_8_to_11.py` | 26 | `from src.utils.schema_compactor import compact_ddl, extract_join_hints` |
+| `tests/test_schema_compactor.py` | 11 | `from src.utils.schema_compactor import AUDIT_COLUMNS, compact_ddl, extract_join_hints` |
+
+### `src.utils.schema_budget` (5 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/stages/s12b_sql_retrieval.py` | 43 | `from src.utils.schema_budget import DEFAULT_SCHEMA_TOKEN_BUDGET, select_schema_within_budget` |
+| `src/utils/__init__.py` | 41 | `from src.utils.schema_budget import DEFAULT_SCHEMA_TOKEN_BUDGET, select_schema_within_budget` |
+| `tests/test_integration_phases_12_to_13.py` | 31 | `from src.utils.schema_budget import select_schema_within_budget` |
+| `tests/test_integration_phases_8_to_11.py` | 25 | `from src.utils.schema_budget import select_schema_within_budget` |
+| `tests/test_schema_budget.py` | 12 | `from src.utils.schema_budget import (` |
+
+### `src.utils.schema_token_estimator` (5 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/stages/s12b_sql_retrieval.py` | 46 | `from src.utils.schema_token_estimator import estimate_schema_tokens` |
+| `src/utils/schema_budget.py` | 12 | `from src.utils.schema_token_estimator import estimate_schema_tokens` |
+| `src/utils/__init__.py` | 43 | `from src.utils.schema_token_estimator import estimate_schema_tokens` |
+| `tests/test_integration_phases_8_to_11.py` | 27 | `from src.utils.schema_token_estimator import estimate_schema_tokens` |
+| `tests/test_schema_budget.py` | 16 | `from src.utils.schema_token_estimator import estimate_schema_tokens` |
+
+### `src.utils.fast_path` (4 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/stages/s12_s13_s14_retrieval.py` | 23 | `from src.utils.fast_path import (` |
+| `src/utils/__init__.py` | 21 | `from src.utils.fast_path import (` |
+| `tests/test_fast_path.py` | 12 | `from src.utils.fast_path import (` |
+| `tests/test_fast_path.py` | 100 | `monkeypatch.setattr("src.utils.fast_path.DISABLED_TEMPLATES", {QueryType.SUM})` |
+
+### `src.utils.query_classifier` (10 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/pipeline/query.py` | 29 | `from src.utils.query_classifier import QueryType, classify_query` |
+| `src/stages/s12_s13_s14_retrieval.py` | 30 | `from src.utils.query_classifier import (` |
+| `src/utils/fast_path.py` | 15 | `from src.utils.query_classifier import QueryType, classify_query` |
+| `src/utils/semantic_cache.py` | 18 | `from src.utils.query_classifier import QueryType, TTL_BY_QUERY_TYPE` |
+| `src/utils/__init__.py` | 34 | `from src.utils.query_classifier import (` |
+| `tests/test_fast_path.py` | 23 | `from src.utils.query_classifier import QueryType` |
+| `tests/test_integration_phases_12_to_13.py` | 25 | `from src.utils.query_classifier import (` |
+| `tests/test_integration_phases_12_to_14.py` | 39 | `from src.utils.query_classifier import classify_query_intent, LIST_QUERY` |
+| `tests/test_query_classifier.py` | 7 | `from src.utils.query_classifier import (` |
+| `tests/test_semantic_cache.py` | 6 | `from src.utils.query_classifier import QueryType, classify_query` |
+
+### `src.utils.semantic_cache` (4 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/core/db_settings.py` | 233 | `from src.utils.semantic_cache import SemanticCache` |
+| `src/pipeline/query.py` | 30 | `from src.utils.semantic_cache import get_semantic_cache` |
+| `tests/test_db_settings.py` | 36 | `monkeypatch.setitem(sys.modules, "src.utils.semantic_cache",` |
+| `tests/test_semantic_cache.py` | 7 | `from src.utils.semantic_cache import (` |
+
+### `src.utils.error_classification` (23 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `scripts/verify_telemetry.py` | 4 | `from src.utils.error_classification import classify_error` |
+| `scripts/golden/ingest_failures.py` | 11 | `from src.utils.error_classification import normalize_error` |
+| `src/core/provider_client.py` | 30 | `from src.utils.error_classification import classify_error` |
+| `src/guards/citation_guard.py` | 14 | `from src.utils.error_classification import FailureCategory` |
+| `src/guards/schema_guard.py` | 15 | `from src.utils.error_classification import FailureCategory` |
+| `src/guards/temporal_guard.py` | 18 | `from src.utils.error_classification import FailureCategory` |
+| `src/prompts/delta_repair.py` | 11 | `from src.utils.error_classification import normalize_error` |
+| `src/stages/s12b_sql_retrieval.py` | 39 | `from src.utils.error_classification import classify_error` |
+| `src/stages/sql_repair.py` | 11 | `from src.utils.error_classification import classify_error` |
+| `src/utils/failure_capture.py` | 11 | `from src.utils.error_classification import classify_error, normalize_error` |
+| `src/utils/retry_diagnostics.py` | 12 | `from src.utils.error_classification import FailureCategory` |
+| `src/utils/telemetry.py` | 17 | `from src.utils.error_classification import classify_error` |
+| `src/utils/trace_context.py` | 17 | `from src.utils.error_classification import classify_failure_category` |
+| `src/utils/__init__.py` | 14 | `from src.utils.error_classification import (` |
+| `tests/test_citation_guard_enforcement.py` | 10 | `from src.utils.error_classification import FailureCategory` |
+| `tests/test_dashboard_telemetry_api.py` | 20 | `from src.utils.error_classification import FailureCategory` |
+| `tests/test_failure_capture.py` | 7 | `from src.utils.error_classification import normalize_error` |
+| `tests/test_integration_phases_0_to_3.py` | 9 | `from src.utils.error_classification import classify_error, normalize_error` |
+| `tests/test_postgres_dialect.py` | 21 | `from src.utils.error_classification import classify_error` |
+| `tests/test_shadow_guards.py` | 11 | `from src.utils.error_classification import FailureCategory` |
+| `tests/test_telemetry.py` | 7 | `from src.utils.error_classification import classify_error` |
+| `tests/test_trace_spans.py` | 10 | `from src.utils.error_classification import FailureCategory, classify_error, classify_failure_category` |
+| `tests/golden/run_v1_benchmark.py` | 23 | `from src.utils.error_classification import FailureCategory` |
+
+### `src.utils.query_budget` (12 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/core/provider_client.py` | 31 | `from src.utils.query_budget import QueryBudgetExceededError, get_current_budget_controller` |
+| `src/pipeline/query.py` | 32 | `from src.utils.query_budget import get_or_create_budget_controller` |
+| `src/stages/s12b_sql_retrieval.py` | 42 | `from src.utils.query_budget import QueryBudgetExceededError, get_or_create_budget_controller` |
+| `src/stages/sql_repair.py` | 13 | `from src.utils.query_budget import get_or_create_budget_controller` |
+| `src/utils/__init__.py` | 27 | `from src.utils.query_budget import (` |
+| `tests/test_delta_repair_wiring.py` | 189 | `from src.utils.query_budget import QueryBudgetController, set_current_budget_controller` |
+| `tests/test_hybrid_evaluation_suite.py` | 260 | `from src.utils.query_budget import get_or_create_budget_controller` |
+| `tests/test_hybrid_evaluation_suite.py` | 275 | `from src.utils.query_budget import get_or_create_budget_controller` |
+| `tests/test_hybrid_evaluation_suite.py` | 290 | `from src.utils.query_budget import get_or_create_budget_controller` |
+| `tests/test_integration_phases_12_to_13.py` | 24 | `from src.utils.query_budget import QueryBudgetController, set_current_budget_controller` |
+| `tests/test_integration_phases_4_to_7.py` | 27 | `from src.utils.query_budget import (` |
+| `tests/test_query_budget.py` | 5 | `from src.utils.query_budget import QueryBudgetController, QueryBudgetExceededError` |
+
+### `src.utils.stream_token_counter` (5 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/core/provider_client.py` | 32 | `from src.utils.stream_token_counter import StreamTokenCounter, TokenBudgetExceededError` |
+| `src/stages/s12b_sql_retrieval.py` | 44 | `from src.utils.stream_token_counter import TokenBudgetExceededError` |
+| `src/utils/query_budget.py` | 10 | `from src.utils.stream_token_counter import (` |
+| `tests/test_query_budget.py` | 6 | `from src.utils.stream_token_counter import StreamTokenCounter, TokenBudgetExceededError` |
+| `tests/test_stream_token_counter.py` | 5 | `from src.utils.stream_token_counter import StreamTokenCounter, TokenBudgetExceededError` |
+
+### `src.utils.retry_diagnostics` (2 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/utils/__init__.py` | 40 | `from src.utils.retry_diagnostics import RetryDiagnostic` |
+| `tests/test_trace_spans.py` | 11 | `from src.utils.retry_diagnostics import RetryDiagnostic` |
+
+### `src.utils.failure_capture` (6 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/stages/s12b_sql_retrieval.py` | 40 | `from src.utils.failure_capture import capture_sql_failure` |
+| `src/stages/sql_repair.py` | 12 | `from src.utils.failure_capture import capture_sql_failure` |
+| `src/utils/__init__.py` | 20 | `from src.utils.failure_capture import capture_sql_failure` |
+| `tests/test_failure_capture.py` | 8 | `from src.utils.failure_capture import capture_sql_failure` |
+| `tests/test_integration_phases_0_to_3.py` | 10 | `from src.utils.failure_capture import capture_sql_failure` |
+| `tests/test_integration_phases_0_to_3.py` | 59 | `monkeypatch.setattr("src.utils.failure_capture.DEFAULT_FAILURE_LOG_FILE", test_failure_file)` |
+
+### `src.stages.s12b_sql_retrieval` (54 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `scripts/adversarial_smoke_test.py` | 3 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `scripts/run_batch_eval.py` | 21 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `scripts/run_shadow_audit.py` | 23 | `from src.stages.s12b_sql_retrieval import _extract_table_names` |
+| `scripts/test_question.py` | 18 | `from src.stages.s12b_sql_retrieval import SQLRetriever, extract_analytical_intent` |
+| `src/core/db_settings.py` | 232 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `src/core/join_graph.py` | 60 | `from src.stages.s12b_sql_retrieval import _get_raw_relationships` |
+| `src/core/result_validator.py` | 90 | `from src.stages.s12b_sql_retrieval import _get_raw_relationships` |
+| `src/pipeline/query.py` | 28 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `src/pipeline/schema_ingestion.py` | 24 | `from src.stages.s12b_sql_retrieval import format_schema_rows, format_fk_rows` |
+| `src/pipeline/schema_ingestion.py` | 153 | `from src.stages.s12b_sql_retrieval import fetch_sqlite_foreign_keys` |
+| `src/pipeline/schema_ingestion.py` | 222 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `tests/test_db_settings.py` | 34 | `monkeypatch.setitem(sys.modules, "src.stages.s12b_sql_retrieval",` |
+| `tests/test_delta_repair_wiring.py` | 12 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `tests/test_delta_repair_wiring.py` | 159 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=lambda flag: flag == "delta_repair_enabled"):` |
+| `tests/test_delta_repair_wiring.py` | 177 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", return_value=False):` |
+| `tests/test_delta_repair_wiring.py` | 199 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_empty_result_classifier.py` | 12 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `tests/test_empty_result_classifier.py` | 101 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override):` |
+| `tests/test_empty_result_classifier.py` | 147 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override):` |
+| `tests/test_hybrid_evaluation_suite.py` | 16 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `tests/test_hybrid_evaluation_suite.py` | 217 | `from src.stages.s12b_sql_retrieval import detect_soft_delete_intent` |
+| `tests/test_hybrid_evaluation_suite.py` | 230 | `from src.stages.s12b_sql_retrieval import SQLRetriever, _build_behavioral_atlas_for_query` |
+| `tests/test_hybrid_evaluation_suite.py` | 259 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `tests/test_hybrid_evaluation_suite.py` | 274 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `tests/test_hybrid_evaluation_suite.py` | 289 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `tests/test_hybrid_evaluation_suite.py` | 303 | `from src.stages.s12b_sql_retrieval import (` |
+| `tests/test_integration_phases_12_to_13.py` | 21 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `tests/test_integration_phases_4_to_7.py` | 20 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `tests/test_integration_phases_4_to_7.py` | 86 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_integration_phases_4_to_7.py` | 133 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_integration_phases_8_to_11.py` | 19 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `tests/test_integration_phases_8_to_11.py` | 152 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override), \` |
+| `tests/test_integration_phases_8_to_11.py` | 153 | `patch("src.stages.s12b_sql_retrieval.capture_sql_failure", side_effect=mock_capture):` |
+| `tests/test_integration_phases_8_to_11.py` | 202 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override), \` |
+| `tests/test_integration_phases_8_to_11.py` | 203 | `patch("src.stages.s12b_sql_retrieval.capture_sql_failure", side_effect=mock_capture):` |
+| `tests/test_integration_phases_8_to_11.py` | 252 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override):` |
+| `tests/test_postgres_dialect.py` | 20 | `from src.stages.s12b_sql_retrieval import SQLRetriever, format_schema_rows` |
+| `tests/test_postgres_dialect.py` | 203 | `from src.stages.s12b_sql_retrieval import _sanitize_rows` |
+| `tests/test_schema_budget.py` | 155 | `from src.stages.s12b_sql_retrieval import _build_scoped_schema_fallback` |
+| `tests/test_schema_budget.py` | 166 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", return_value=False):` |
+| `tests/test_schema_budget.py` | 167 | `with patch("src.stages.s12b_sql_retrieval.log_telemetry") as mock_log:` |
+| `tests/test_schema_budget.py` | 178 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=lambda f: f == "token_budget_enabled"):` |
+| `tests/test_schema_budget.py` | 179 | `with patch("src.stages.s12b_sql_retrieval.log_telemetry") as mock_log:` |
+| `tests/test_schema_compactor.py` | 149 | `from src.stages.s12b_sql_retrieval import _build_scoped_schema_fallback` |
+| `tests/test_schema_compactor.py` | 170 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=lambda flag: False):` |
+| `tests/test_schema_compactor.py` | 183 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override):` |
+| `tests/test_schema_compactor.py` | 184 | `with patch("src.stages.s12b_sql_retrieval.log_telemetry") as mock_log:` |
+| `tests/test_sql_dialects.py` | 20 | `from src.stages.s12b_sql_retrieval import SQLRetriever, format_schema_rows` |
+| `tests/test_sql_retrieval.py` | 20 | `from src.stages.s12b_sql_retrieval import (` |
+| `tests/test_sql_retrieval.py` | 319 | `from src.stages.s12b_sql_retrieval import _build_column_glossary_for_query` |
+| `tests/test_sql_retrieval.py` | 393 | `from src.stages.s12b_sql_retrieval import _format_scoped_relationships` |
+| `tests/test_sql_retrieval.py` | 412 | `from src.stages.s12b_sql_retrieval import _get_1hop_neighbors` |
+| `tests/test_sql_safety.py` | 12 | `from src.stages.s12b_sql_retrieval import SQLRetriever` |
+| `tests/test_sql_safety.py` | 186 | `with patch("src.stages.s12b_sql_retrieval.is_feature_enabled", side_effect=flag_override):` |
+
+### `src.stages.s12_s13_s14_retrieval` (32 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/pipeline/query.py` | 20 | `from src.stages.s12_s13_s14_retrieval import (` |
+| `tests/test_alpha_auth_and_isolation.py` | 390 | `from src.stages.s12_s13_s14_retrieval import Retriever` |
+| `tests/test_citations_and_routing.py` | 16 | `from src.stages.s12_s13_s14_retrieval import (` |
+| `tests/test_fast_path.py` | 11 | `from src.stages.s12_s13_s14_retrieval import Generator` |
+| `tests/test_fast_path.py` | 125 | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_fast_path.py` | 157 | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_generation_context.py` | 9 | `from src.stages.s12_s13_s14_retrieval import (` |
+| `tests/test_hybrid_evaluation_suite.py` | 134 | `from src.stages.s12_s13_s14_retrieval import _expand_query_acronyms, _get_acronym_expansions` |
+| `tests/test_hybrid_evaluation_suite.py` | 148 | `from src.stages.s12_s13_s14_retrieval import _ANSWER_RULES` |
+| `tests/test_hybrid_evaluation_suite.py` | 162 | `from src.stages.s12_s13_s14_retrieval import Retriever, Reranker` |
+| `tests/test_hybrid_evaluation_suite.py` | 186 | `from src.stages.s12_s13_s14_retrieval import Retriever, Reranker` |
+| `tests/test_integration_phases_12_to_13.py` | 20 | `from src.stages.s12_s13_s14_retrieval import Generator` |
+| `tests/test_integration_phases_12_to_13.py` | 94 | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True), \` |
+| `tests/test_integration_phases_12_to_13.py` | 95 | `patch("src.stages.s12_s13_s14_retrieval.log_telemetry", side_effect=mock_log):` |
+| `tests/test_integration_phases_12_to_13.py` | 142 | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True), \` |
+| `tests/test_integration_phases_12_to_13.py` | 143 | `patch("src.stages.s12_s13_s14_retrieval.log_telemetry", side_effect=mock_log):` |
+| `tests/test_integration_phases_12_to_13.py` | 193 | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True), \` |
+| `tests/test_integration_phases_12_to_13.py` | 194 | `patch("src.stages.s12_s13_s14_retrieval.log_telemetry", side_effect=mock_log):` |
+| `tests/test_integration_phases_12_to_13.py` | 329 | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", side_effect=lambda flag: flags.get(flag, False)):` |
+| `tests/test_integration_phases_12_to_14.py` | 37 | `from src.stages.s12_s13_s14_retrieval import Generator` |
+| `tests/test_integration_phases_12_to_14.py` | 68 | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_integration_phases_12_to_14.py` | 89 | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", return_value=True):` |
+| `tests/test_local_models.py` | 145 | `from src.stages.s12_s13_s14_retrieval import Reranker` |
+| `tests/test_local_models.py` | 154 | `from src.stages.s12_s13_s14_retrieval import Reranker` |
+| `tests/test_local_models.py` | 160 | `from src.stages.s12_s13_s14_retrieval import Reranker` |
+| `tests/test_local_pipeline_e2e.py` | 114 | `from src.stages.s12_s13_s14_retrieval import Retriever` |
+| `tests/test_local_qdrant_integration.py` | 93 | `from src.stages.s12_s13_s14_retrieval import Retriever` |
+| `tests/test_local_qdrant_integration.py` | 177 | `from src.stages.s12_s13_s14_retrieval import Retriever` |
+| `tests/test_near_duplicate_suppression.py` | 11 | `from src.stages.s12_s13_s14_retrieval import _suppress_near_duplicates` |
+| `tests/test_sql_privacy_new.py` | 8 | `from src.stages.s12_s13_s14_retrieval import Generator` |
+| `tests/test_sql_privacy_new.py` | 61 | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", side_effect=real):` |
+| `tests/test_sql_privacy_new.py` | 73 | `with patch("src.stages.s12_s13_s14_retrieval.is_feature_enabled", side_effect=real):` |
+
+### `src.stages.sql_repair` (4 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/stages/s12b_sql_retrieval.py` | 60 | `from src.stages.sql_repair import (` |
+| `tests/test_delta_repair_live.py` | 11 | `from src.stages.sql_repair import attempt_delta_repair` |
+| `tests/test_delta_repair_wiring.py` | 13 | `from src.stages.sql_repair import (` |
+| `tests/test_integration_phases_4_to_7.py` | 21 | `from src.stages.sql_repair import MAX_DELTA_REPAIR_ATTEMPTS` |
+
+### `src.pipeline.ingestion` (11 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/cli.py` | 68 | `from src.pipeline.ingestion import IngestionPipeline` |
+| `src/main.py` | 67 | `from src.pipeline.ingestion import reconcile_active_flags` |
+| `src/api/upload.py` | 18 | `from src.pipeline.ingestion import IngestionPipeline` |
+| `src/pipeline/folder_ingestion.py` | 3 | `This is the "automation" layer over :class:`~src.pipeline.ingestion.IngestionPipeline`.` |
+| `src/pipeline/folder_ingestion.py` | 142 | `from src.pipeline.ingestion import IngestionPipeline` |
+| `tests/test_ingestion_concurrency.py` | 23 | `from src.pipeline.ingestion import (  # noqa: E402` |
+| `tests/test_ingestion_registry_embedding.py` | 20 | `from src.pipeline.ingestion import IngestionPipeline, IngestionResult, _INGEST_LOCKS  # noqa: E402` |
+| `tests/test_ingest_user_id_propagation.py` | 7 | `from src.pipeline.ingestion import IngestionPipeline` |
+| `tests/test_local_models.py` | 194 | `from src.pipeline.ingestion import IngestionPipeline` |
+| `tests/test_local_pipeline_e2e.py` | 111 | `from src.pipeline.ingestion import IngestionPipeline, _INGEST_LOCKS` |
+| `tests/test_pipeline_e2e_integration.py` | 15 | `from src.pipeline.ingestion import IngestionPipeline` |
+
+### `src.pipeline.folder_ingestion` (4 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/main.py` | 76 | `from src.pipeline.folder_ingestion import scan_and_ingest` |
+| `src/main.py` | 85 | `from src.pipeline.folder_ingestion import run_periodic_scan` |
+| `src/api/upload.py` | 161 | `from src.pipeline.folder_ingestion import scan_and_ingest` |
+| `tests/test_folder_ingestion.py` | 11 | `from src.pipeline.folder_ingestion import (` |
+
+### `src.pipeline.schema_ingestion` (4 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/api/ui.py` | 881 | `from src.pipeline.schema_ingestion import sync_live_schema` |
+| `tests/test_postgres_dialect.py` | 19 | `from src.pipeline.schema_ingestion import _split_schema_by_table` |
+| `tests/test_sql_retrieval.py` | 360 | `from src.pipeline.schema_ingestion import sync_live_schema` |
+| `tests/test_sql_retrieval.py` | 365 | `monkeypatch.setattr("src.pipeline.schema_ingestion.run_readonly_query", mock_run)` |
+
+### `src.pipeline.query` (19 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `evals/Antarkosh/run_eval.py` | 158 | `from src.pipeline.query import QueryPipeline` |
+| `evals/Antarkosh/baseline_v2/run_full_eval.py` | 29 | `from src.pipeline.query_pipeline import QueryPipeline` |
+| `evals/Antarkosh/baseline_v2/run_full_eval.py` | 31 | `from src.pipeline.query import QueryPipeline` |
+| `scripts/adversarial_smoke_test.py` | 2 | `from src.pipeline.query import QueryPipeline` |
+| `scripts/sql_smoke_test.py` | 2 | `from src.pipeline.query import QueryPipeline` |
+| `src/cli.py` | 119 | `from src.pipeline.query import QueryPipeline` |
+| `src/api/query.py` | 12 | `from src.pipeline.query import QueryPipeline` |
+| `src/api/ui.py` | 24 | `from src.pipeline.query import QueryPipeline` |
+| `src/pipeline/query_pipeline.py` | 1 | `"""Compatibility alias for src.pipeline.query."""` |
+| `src/pipeline/query_pipeline.py` | 3 | `from src.pipeline.query import QueryPipeline, QueryResult` |
+| `tests/test_citations_and_routing.py` | 14 | `from src.pipeline.query import QueryPipeline` |
+| `tests/test_hybrid_evaluation_suite.py` | 15 | `from src.pipeline.query import _decompose_hybrid_query, _classify_auto_mode` |
+| `tests/test_pipeline_e2e_integration.py` | 16 | `from src.pipeline.query import QueryPipeline` |
+| `tests/test_query_pipeline.py` | 7 | `from src.pipeline.query import QueryPipeline, _is_document_listing_query` |
+| `tests/test_query_pipeline.py` | 131 | `from src.pipeline.query import _SQL_UNAVAILABLE_MSG` |
+| `tests/test_query_pipeline.py` | 171 | `from src.pipeline.query import _SQL_UNAVAILABLE_MSG` |
+| `tests/test_session_auth_and_acl.py` | 10 | `from src.pipeline.query import _cache_acl_signature` |
+| `tests/test_sql_privacy_new.py` | 7 | `from src.pipeline.query import _format_history` |
+| `tests/golden/run_v1_benchmark.py` | 75 | `from src.pipeline.query import QueryPipeline` |
+
+### `src.pipeline.query_pipeline` (1 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `evals/Antarkosh/baseline_v2/run_full_eval.py` | 29 | `from src.pipeline.query_pipeline import QueryPipeline` |
+
+### `src.api.ui` (5 importer lines)
+
+| Importer File | Line | Import Statement |
+|---|---|---|
+| `src/main.py` | 141 | `from src.api.ui import router as ui_router  # noqa: E402` |
+| `tests/test_chat_titling.py` | 1 | `"""Unit tests for chat titling heuristics and cleaners in src.api.ui."""` |
+| `tests/test_chat_titling.py` | 3 | `from src.api.ui import _clean_title, _fallback_title` |
+| `tests/test_provider_usage_telemetry.py` | 4 | `from src.api.ui import get_provider_usage` |
+| `tests/test_sql_privacy_new.py` | 85 | `from src.api import ui` |

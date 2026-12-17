@@ -11,13 +11,12 @@ import re
 from pathlib import Path
 
 from src.core.config import settings
-from src.core.pipeline_metrics import log_event as _log_pipeline_event
 from src.core.provider_client import ProviderRouter
 from src.core.rate_limiter import get_shared_rate_limiter
+from src.guards.citation_guard import evaluate_rag_citations, sanitize_hallucinated_citations
 from src.models.schemas import QueryResult, RetrievedChunk, ThinkingStep
-from src.stages.s10_embeddings import EmbeddingService
-from src.stages.s11_vector_store import QdrantStore
-from src.stages.s12_s13_s14_retrieval import (
+from src.models.trace import Trace
+from src.rag.retrieval import (
     Generator,
     Reranker,
     Retriever,
@@ -25,15 +24,24 @@ from src.stages.s12_s13_s14_retrieval import (
     _is_exhaustive_query,
     _source_mode,
 )
-from src.stages.s12b_sql_retrieval import SQLRetriever
-from src.utils.query_classifier import QueryType, classify_query
-from src.utils.semantic_cache import get_semantic_cache
-from src.utils.sql_privacy import sanitize_assistant_turn
-from src.utils.query_budget import get_or_create_budget_controller
-from src.utils.telemetry import get_or_create_query_id, log_telemetry, set_current_query_id, timed_stage
+from src.rag.stages.s10_embeddings import EmbeddingService
+from src.rag.stages.s11_vector_store import QdrantStore
+from src.sql.clarify import clarification_for
+from src.sql.context import DEFAULT_DB_ID
+from src.sql.generation import COUNTRY_FILTER_ERROR, STATUS_FILTER_ERROR
+from src.sql.knowledge.loaders import validate_db_id
+from src.sql.learning.pipeline_metrics import log_event as _log_pipeline_event
+from src.sql.pipeline import SQLRetriever
+from src.sql.query_classifier import classify_query
+from src.sql.safety.sql_privacy import sanitize_assistant_turn
+from src.sql.semantic_cache import get_semantic_cache
+from src.sql.soft_delete_evidence import GUARD_ERROR_PREFIX, guard_message
 from src.utils.feature_flags import is_feature_enabled
-from src.guards.citation_guard import evaluate_rag_citations, sanitize_hallucinated_citations
-from src.models.trace import Trace
+from src.utils.query_budget import get_or_create_budget_controller
+from src.utils.telemetry import (
+    set_current_query_id,
+    timed_stage,
+)
 from src.utils.trace_context import branch_context, get_current_span, start_trace
 from src.utils.trace_writer import emit_trace
 
@@ -51,6 +59,33 @@ _SQL_UNAVAILABLE_MSG = (
     "or unreachable). Your data may well contain the answer — please try again "
     "shortly."
 )
+
+
+_SQL_STATUS_FILTER_MSG = "I could not generate a reliable query without an unrequested status filter. Please try again."
+
+_SQL_COUNTRY_FILTER_MSG = (
+    "I can't answer this reliably because this database has no verified join from the country field to the quantity data. "
+    "I won't guess a different column or join."
+)
+
+
+def _sql_unavailable_message(infra_error: str | None) -> str:
+    """The reply when the SQL path produced nothing: the models were unreachable, or a soft-delete guard withheld the query."""
+    if isinstance(infra_error, str) and infra_error.startswith(GUARD_ERROR_PREFIX):  # anything else keeps the old message exactly
+        return guard_message(infra_error)
+    if infra_error == STATUS_FILTER_ERROR:
+        return _SQL_STATUS_FILTER_MSG
+    if infra_error == COUNTRY_FILTER_ERROR:
+        return _SQL_COUNTRY_FILTER_MSG
+    return _SQL_UNAVAILABLE_MSG
+
+
+def _sql_unavailable_task(infra_error: str | None) -> str:
+    if infra_error == STATUS_FILTER_ERROR:
+        return "sql_status_filter"
+    if infra_error == COUNTRY_FILTER_ERROR:
+        return "sql_country_filter"
+    return "sql_guarded" if isinstance(infra_error, str) and infra_error.startswith(GUARD_ERROR_PREFIX) else "sql_unavailable"
 
 
 _DB_KEYWORDS = {
@@ -154,6 +189,28 @@ def _classify_auto_mode(query: str) -> str:
         return "hybrid"
 
 
+def _is_database_only(
+    mode: str,
+    search_query: str,
+    sql_chunks: list[RetrievedChunk],
+    vector_chunks: list[RetrievedChunk],
+) -> bool:
+    """True when document chunks came back beside a successful query for a question that is for the live database alone.
+
+    Then the live rows are the one authoritative result (``sql_payload``); the incidental document chunks are neither reranked nor
+    sent to a language model. An explicit ``mix`` request, and a question that also names documents (see ``_has_doc_signal``), keep
+    both sections. Without document chunks there is nothing to set aside, and without a SQL result the existing document fallback
+    applies: in both cases the answer is built exactly as before.
+    """
+    if not sql_chunks or not vector_chunks:
+        return False
+    if mode == "sql":
+        return True
+    if mode != "auto":
+        return False
+    return not _has_doc_signal(search_query)
+
+
 def _pin_sql_result_chunks(
     chunks: list[RetrievedChunk],
     sql_chunks: list[RetrievedChunk],
@@ -186,7 +243,9 @@ class QueryPipeline:
         embedding_service: EmbeddingService | None = None,
         vector_store: QdrantStore | None = None,
         preferred_provider: str | None = None,
+        db_id: str = DEFAULT_DB_ID,
     ) -> None:
+        self.db_id = (db_id or DEFAULT_DB_ID).strip()
         # Shared process-wide limiter so provider quota and 429
         # backoff span requests, exactly like the LLM providers.
         self._rate_limiter = get_shared_rate_limiter()
@@ -196,9 +255,15 @@ class QueryPipeline:
         self._embeddings = embedding_service or EmbeddingService()
         self._store = vector_store or QdrantStore(embedding_service=self._embeddings)
         self._retriever = Retriever(self._store, self._embeddings)
-        self._sql_retriever = SQLRetriever(self._router, self._store, self._embeddings)
+        self._sql_retriever = SQLRetriever(self._router, self._store, self._embeddings, db_id=self.db_id)
         self._reranker = Reranker()
         self._generator = Generator(self._router)
+
+    def _get_sql_retriever(self, target_db_id: str) -> SQLRetriever:
+        """Return an SQLRetriever scoped to the requested database."""
+        if target_db_id == self.db_id or getattr(self._sql_retriever, "db_id", None) == target_db_id:
+            return self._sql_retriever
+        return SQLRetriever(self._router, self._store, self._embeddings, db_id=target_db_id)
 
     async def query(
         self,
@@ -206,6 +271,7 @@ class QueryPipeline:
         filters: dict | None = None,
         history: list[dict] | None = None,
         mode: str = "auto",
+        db_id: str | None = None,
     ) -> QueryResult:
         """Run a full RAG query: retrieve → rerank → generate.
 
@@ -225,9 +291,21 @@ class QueryPipeline:
         logger.info("=== Query [%s] [Budget Limit: %d] [Mode: %s]: %s ===", query_id, budget_ctrl.max_tokens, mode, question[:100])
 
         import os
+        target_db_id = (
+            db_id
+            or (filters.get("db_id") if filters else None)
+            or self.db_id
+        )
+        validate_db_id(target_db_id)
+        from src.sql.learning.pipeline_metrics import CURRENT_DB_ID
+        CURRENT_DB_ID.set(target_db_id)
+        sql_retriever = self._get_sql_retriever(target_db_id)
+
         scope_key = (filters.get("scope_key") or filters.get("erp_instance_id")) if filters else None
         if not scope_key:
             scope_key = os.environ.get("Antarkosh_ERP_INSTANCE_ID", "").strip() or None
+        if scope_key:
+            scope_key = f"{target_db_id}:{scope_key}|{_cache_acl_signature(filters.get('user_id') if filters else None)}"
 
         query_type = classify_query(question)
 
@@ -280,11 +358,22 @@ class QueryPipeline:
                 effective_mode = _classify_auto_mode(search_query)
                 logger.info("Auto-classified query '%s' -> mode '%s'", search_query[:80], effective_mode)
 
+            user_id = filters.get("user_id") if filters else None
+            # A value the question leaves open, or a word the policy says to ask about, is asked about instead of guessed
+            # (off unless auto_clarify_apply is on for this database; see src/sql/clarify.py).
+            clarification = clarification_for(search_query, target_db_id) if effective_mode == "sql" else None
+            if clarification:
+                return QueryResult(
+                    query=question,
+                    answer=clarification,
+                    model_used="clarification",
+                    reasoning_task="clarification",
+                )
             doc_subquery = search_query
             if effective_mode == "sql":
                 logger.info("[Tokens: %d/%d] [Mode: SQL] Querying live database only", budget_ctrl.get_current_usage(), budget_ctrl.max_tokens)
                 with branch_context("sql_branch"):
-                    sql_chunks = await self._sql_retriever.retrieve(search_query)
+                    sql_chunks = await sql_retriever.retrieve(search_query, user_id=user_id)
                 vector_chunks = []
                 if not sql_chunks and mode == "auto":
                     logger.info("Auto mode SQL returned no rows; falling back to documents")
@@ -314,7 +403,8 @@ class QueryPipeline:
 
                 async def _run_sql():
                     with branch_context("sql_branch"):
-                        return await self._sql_retriever.retrieve(sql_subquery)
+                        return await sql_retriever.retrieve(sql_subquery, user_id=user_id)
+
 
                 async def _run_rag():
                     with branch_context("rag_branch"):
@@ -329,7 +419,7 @@ class QueryPipeline:
                 sql_chunks, vector_chunks = await asyncio.gather(_run_sql(), _run_rag())
 
             logger.info("Retrieved %d vector chunks and %d SQL chunks", len(vector_chunks), len(sql_chunks))
-            sql_infra_error = self._sql_retriever.last_infra_error
+            sql_infra_error = sql_retriever.last_infra_error
             if sql_chunks:
                 logger.info("SQL query succeeded and returned rows.")
             else:
@@ -339,9 +429,9 @@ class QueryPipeline:
                 if sql_infra_error:
                     return QueryResult(
                         query=question,
-                        answer=_SQL_UNAVAILABLE_MSG,
+                        answer=_sql_unavailable_message(sql_infra_error),
                         model_used="none",
-                        reasoning_task="sql_unavailable",
+                        reasoning_task=_sql_unavailable_task(sql_infra_error),
                     )
                 if mode == "sql":
                     fallback_msg = "No matching database records found for this query."
@@ -369,7 +459,10 @@ class QueryPipeline:
             # it always survives to generation regardless of what the reranker did
             # with the documents.
             rerank_k = settings.rerank_top_k if settings.enable_deep_rerank else min(settings.rerank_top_k, 25)
-            if exhaustive or not vector_chunks:
+            database_only = _is_database_only(mode, search_query, sql_chunks, vector_chunks)  # before `mode` is reused below
+            if database_only:
+                reranked = list(sql_chunks)  # one authoritative database result; the documents are not part of the answer
+            elif exhaustive or not vector_chunks:
                 reranked = _enforce_document_diversity(vector_chunks, rerank_k)
             else:
                 logger.info("[Tokens: %d/%d] [Stage 13] Reranking", budget_ctrl.get_current_usage(), budget_ctrl.max_tokens)
@@ -385,9 +478,9 @@ class QueryPipeline:
             if not reranked and sql_infra_error:
                 return QueryResult(
                     query=question,
-                    answer=_SQL_UNAVAILABLE_MSG,
+                    answer=_sql_unavailable_message(sql_infra_error),
                     model_used="none",
-                    reasoning_task="sql_unavailable",
+                    reasoning_task=_sql_unavailable_task(sql_infra_error),
                 )
 
             # Stage 14 — Generation (the user's original question + conversation,
@@ -402,9 +495,10 @@ class QueryPipeline:
                 "sql_rows": len(sql_chunks),
                 "doc_chunks": len(vector_chunks),
                 "reranked": len(reranked),
-            }, query=question)
+            }, query=question, db_id=target_db_id)
             result = await self._generator.generate(
-                question, reranked, history=gen_history, context_limit=context_limit, source_mode=mode
+                question, reranked, history=gen_history, context_limit=context_limit, source_mode=mode,
+                database_only=database_only,
             )
             result.chunks_retrieved = len(vector_chunks + sql_chunks)
             result.chunks_after_rerank = len(reranked)
@@ -449,8 +543,15 @@ class QueryPipeline:
                 status_str,
             )
             # Non-blocking background cache update after pipeline completes (strictly requires scope_key)
-            if scope_key and query_emb is not None and result is not None and not getattr(result, "error", None):
-                ast_passed = getattr(self._sql_retriever, "last_query_status", "success") != "failed"
+            # An empty SQL answer is not stored either (see SQLRetriever.retrieve): a wrong join would otherwise be repeated.
+            if (
+                scope_key
+                and query_emb is not None
+                and result is not None
+                and not getattr(result, "error", None)
+                and getattr(sql_retriever, "last_query_status", None) != "empty_result"
+            ):
+                ast_passed = getattr(sql_retriever, "last_query_status", "success") != "failed"
                 asyncio.create_task(
                     asyncio.to_thread(
                         get_semantic_cache().store,
@@ -491,13 +592,18 @@ class QueryPipeline:
                 trace.record_tokens(result.usage.input_tokens, result.usage.output_tokens)
             emit_trace(trace)
             return result, trace
-        except Exception as exc:
+        except Exception:
             trace.complete(status="FAILED")
             emit_trace(trace)
             raise
 
     async def query_stream(
-        self, question: str, filters: dict | None = None, history: list[dict] | None = None, mode: str = "auto"
+        self,
+        question: str,
+        filters: dict | None = None,
+        history: list[dict] | None = None,
+        mode: str = "auto",
+        db_id: str | None = None,
     ):
         """Run a full RAG query and yield SSE stream chunks.
 
@@ -506,8 +612,8 @@ class QueryPipeline:
             filters: Optional metadata filters (same keys as query()).
             history: Prior conversation turns for follow-up resolution.
             mode: Knowledge source mode: "auto", "sql", "rag", or "mix".
+            db_id: Optional database identifier (defaults to self.db_id).
         """
-        from typing import AsyncGenerator
         from src.models.schemas import QueryResult
 
         logger.info("=== Query Stream [%s]: %s ===", mode, question[:100])
@@ -556,12 +662,33 @@ class QueryPipeline:
             effective_mode = _classify_auto_mode(search_query)
             logger.info("Auto-classified query '%s' -> mode '%s'", search_query[:80], effective_mode)
 
+        target_db_id = (
+            db_id
+            or (filters.get("db_id") if filters else None)
+            or self.db_id
+        )
+        validate_db_id(target_db_id)
+        sql_retriever = self._get_sql_retriever(target_db_id)
+        user_id = filters.get("user_id") if filters else None
+
+        # Same step as in query(): ask instead of guessing (off unless auto_clarify_apply is on for this database).
+        clarification = clarification_for(search_query, target_db_id) if effective_mode == "sql" else None
+        if clarification:
+            yield clarification
+            yield QueryResult(
+                query=question,
+                answer=clarification,
+                model_used="clarification",
+                reasoning_task="clarification",
+            )
+            return
+
         doc_subquery = search_query
         if effective_mode == "sql":
             yield _think("Understanding the question", "querying live database")
-            sql_chunks = await self._sql_retriever.retrieve(search_query)
+            sql_chunks = await sql_retriever.retrieve(search_query, user_id=user_id)
             vector_chunks = []
-            sql_infra_error = self._sql_retriever.last_infra_error
+            sql_infra_error = sql_retriever.last_infra_error
             if sql_chunks:
                 sql_match = re.search(r"SQL Query Executed: `(.+?)`", sql_chunks[0].chunk.content)
                 sql_detail = sql_match.group(1) if sql_match else "returned matching rows"
@@ -607,7 +734,7 @@ class QueryPipeline:
             if sql_subquery != search_query or doc_subquery != search_query:
                 logger.info("Decomposed hybrid query into SQL: '%s' | DOC: '%s'", sql_subquery, doc_subquery)
 
-            sql_task = asyncio.create_task(self._sql_retriever.retrieve(sql_subquery))
+            sql_task = asyncio.create_task(sql_retriever.retrieve(sql_subquery, user_id=user_id))
 
             vector_chunks = await self._retriever.retrieve(
                 doc_subquery,
@@ -627,7 +754,7 @@ class QueryPipeline:
             yield _think("Searched the documents", doc_detail)
 
             sql_chunks = await sql_task
-            sql_infra_error = self._sql_retriever.last_infra_error
+            sql_infra_error = sql_retriever.last_infra_error
             if sql_chunks:
                 sql_match = re.search(r"SQL Query Executed: `(.+?)`", sql_chunks[0].chunk.content)
                 sql_detail = sql_match.group(1) if sql_match else "returned matching rows"
@@ -637,12 +764,12 @@ class QueryPipeline:
 
         if not vector_chunks and not sql_chunks:
             if sql_infra_error:
-                yield _SQL_UNAVAILABLE_MSG
+                yield _sql_unavailable_message(sql_infra_error)
                 yield QueryResult(
                     query=question,
-                    answer=_SQL_UNAVAILABLE_MSG,
+                    answer=_sql_unavailable_message(sql_infra_error),
                     model_used="none",
-                    reasoning_task="sql_unavailable",
+                    reasoning_task=_sql_unavailable_task(sql_infra_error),
                     thinking=thinking,
                 )
                 return
@@ -670,7 +797,10 @@ class QueryPipeline:
 
         # Stage 13 — Reranking. SQL chunks NEVER go here — solo or blended.
         rerank_k = settings.rerank_top_k if settings.enable_deep_rerank else min(settings.rerank_top_k, 25)
-        if exhaustive or not vector_chunks:
+        database_only = _is_database_only(mode, search_query, sql_chunks, vector_chunks)  # before `mode` is reused below
+        if database_only:
+            reranked = list(sql_chunks)  # one authoritative database result; the documents are not part of the answer
+        elif exhaustive or not vector_chunks:
             reranked = _enforce_document_diversity(vector_chunks, rerank_k)
         else:
             reranked = await self._reranker.rerank(doc_subquery, vector_chunks, top_k=rerank_k)
@@ -682,12 +812,12 @@ class QueryPipeline:
         # its models were unreachable — tell the user that, don't imply the data
         # is missing.
         if not reranked and sql_infra_error:
-            yield _SQL_UNAVAILABLE_MSG
+            yield _sql_unavailable_message(sql_infra_error)
             yield QueryResult(
                 query=question,
-                answer=_SQL_UNAVAILABLE_MSG,
+                answer=_sql_unavailable_message(sql_infra_error),
                 model_used="none",
-                reasoning_task="sql_unavailable",
+                reasoning_task=_sql_unavailable_task(sql_infra_error),
                 thinking=thinking,
             )
             return
@@ -712,9 +842,10 @@ class QueryPipeline:
             "sql_rows": len(sql_chunks),
             "doc_chunks": len(vector_chunks),
             "reranked": len(reranked),
-        }, query=question)
+        }, query=question, db_id=target_db_id)
         async for chunk in self._generator.generate_stream(
-            question, reranked, history=gen_history, context_limit=context_limit, source_mode=mode
+            question, reranked, history=gen_history, context_limit=context_limit, source_mode=mode,
+            database_only=database_only,
         ):
             if isinstance(chunk, QueryResult):
                 if chunk.model_used:
@@ -774,8 +905,9 @@ def _is_document_listing_query(question: str) -> bool:
 
 def _build_document_list_answer(user_id: str | None = None) -> str:
     """Build a human-friendly answer from the ingestion registry."""
-    from src.core.ingestion_registry import IngestionRegistry
     import datetime
+
+    from src.rag.ingestion_registry import IngestionRegistry
 
     registry = IngestionRegistry()
     # Only the current (active) version of each document — superseded versions
@@ -783,6 +915,8 @@ def _build_document_list_answer(user_id: str | None = None) -> str:
     entries = registry.get_active(user_id=user_id)
 
     if not entries:
+        if user_id and user_id not in ("*", "all", "anonymous", "admin"):
+            return "You do not have access to any documents in the knowledge base. Please ask an administrator to grant you access."
         return "I don't have any documents ingested yet. Please upload some files first."
 
     lines = [f"I currently have **{len(entries)} document(s)** in my knowledge base:\n"]
@@ -832,6 +966,20 @@ _FOLLOWUP_CUES = re.compile(
     r"|how about|what about|expand|elaborate|continue|instead|difference|again|rephrase|the rest)\b",
     re.IGNORECASE,
 )
+
+
+def _cache_acl_signature(user_id: str | None) -> str:
+    """Cache partition for a user: their id plus a hash of the documents they may read."""
+    import hashlib
+
+    if not user_id:
+        return "noauth"
+    if user_id in ("*", "all", "admin"):
+        return "admin"
+    from src.rag.ingestion_registry import IngestionRegistry
+
+    ids = sorted(e["document_id"] for e in IngestionRegistry().get_active(user_id=user_id))
+    return f"{user_id}:{hashlib.sha1(','.join(ids).encode()).hexdigest()[:12]}"
 
 
 def _looks_like_followup(question: str) -> bool:

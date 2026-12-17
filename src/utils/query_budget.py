@@ -16,6 +16,9 @@ from src.utils.stream_token_counter import (
 logger = logging.getLogger(__name__)
 
 
+FINAL_ANSWER_TASKS = frozenset({"synthesis", "micro_synthesis"})
+
+
 class QueryBudgetController:
     """Tracks and governs resource consumption for a single query in real-time.
 
@@ -28,11 +31,11 @@ class QueryBudgetController:
     def __init__(
         self,
         query_id: str = "",
-        hard_limit: int = 8000,
+        hard_limit: int = 30000,   # raised from 8000 — see max_tokens
         safety_buffer: int = 200,
         max_llm_calls: int = 4,
-        max_repairs: int = 2,
-        max_tokens: int = 8000,
+        max_repairs: int = 3,  # keep equal to MAX_DELTA_REPAIR_ATTEMPTS (sql_repair.py): a lower cap silently blocks the last attempt
+        max_tokens: int = 30000,   # raised from 8000: gemini-3.1-flash-lite SQL generation alone uses ~15k tokens, leaving no room for repair at 8k
         model_name: str = "",
         provider_name: str = "",
     ) -> None:
@@ -114,9 +117,14 @@ class QueryBudgetController:
         """Return the current token count."""
         return self.total_tokens
 
-    def can_proceed(self, is_repair: bool = False) -> bool:
-        """Returns True if the query is within its budget, False if limits are reached/exceeded."""
-        if self.llm_calls >= self.max_llm_calls:
+    def can_proceed(self, is_repair: bool = False, is_final: bool = False) -> bool:
+        """Returns True if the query is within its budget, False if limits are reached/exceeded.
+
+        ``is_final`` marks the call that writes the answer to the user. It is not held back by the call count (generation plus
+        the allowed repairs used to take every call, so a query that repaired could never be answered); the token ceiling
+        still applies to it.
+        """
+        if not is_final and self.llm_calls >= self.max_llm_calls:
             return False
         if self.counter.check_limit() or self.total_tokens >= (self.max_tokens + self.safety_buffer):
             return False
@@ -164,11 +172,11 @@ def set_current_budget_controller(
 
 def get_or_create_budget_controller(
     query_id: str | None = None,
-    hard_limit: int = 8000,
+    hard_limit: int = 30000,   # raised from 8000 — see max_tokens
     safety_buffer: int = 200,
     max_llm_calls: int = 4,
-    max_repairs: int = 2,
-    max_tokens: int = 8000,
+    max_repairs: int = 3,  # keep equal to MAX_DELTA_REPAIR_ATTEMPTS (sql_repair.py): a lower cap silently blocks the last attempt
+    max_tokens: int = 30000,   # raised from 8000: gemini-3.1-flash-lite SQL generation alone uses ~15k tokens, leaving no room for repair at 8k
     model_name: str = "",
     provider_name: str = "",
     force_new: bool = False,

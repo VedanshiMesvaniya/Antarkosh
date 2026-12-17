@@ -65,8 +65,8 @@ def is_severe_provider_failure(exc: Exception | None) -> bool:
     if status is None and response is not None:
         status = getattr(response, "status_code", None)
 
-    # 400 Bad Request or 401/403/404 shouldn't trip circuit breaker
-    if status in (400, 401, 403, 404, 410, 422):
+    # 400 Bad Request, auth/route errors, or single-request 413 payload errors shouldn't trip circuit breaker
+    if status in (400, 401, 403, 404, 410, 413, 422):
         return False
 
     if status in (429, 502, 503, 504):
@@ -96,7 +96,7 @@ class ProviderCircuitBreaker:
     def __init__(
         self,
         failure_threshold: int = 3,
-        cooldown_seconds: float = 60.0,
+        cooldown_seconds: float = 30.0,
     ) -> None:
         self.failure_threshold = failure_threshold
         self.cooldown_seconds = cooldown_seconds

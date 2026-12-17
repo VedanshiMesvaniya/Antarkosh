@@ -3,9 +3,9 @@ name: CI
 # Runs on every push to the long-lived branches and on pull requests into main.
 on:
   push:
-    branches: [main, master, sql_update]
+    branches: [main, master, sql_update, auto_eval]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, auto_eval]
   workflow_dispatch:
 
 # A newer push to the same branch/PR cancels the run it supersedes.
@@ -58,16 +58,26 @@ jobs:
                   json.loads(p.read_text(encoding="utf-8"))
               except Exception as e:
                   bad.append(f"{p}: {e}")
+          for p in sorted(pathlib.Path("databases").glob("**/*.yaml")):
+              try:
+                  yaml.safe_load(p.read_text(encoding="utf-8"))
+              except Exception as e:
+                  bad.append(f"{p}: {e}")
+          for p in sorted(pathlib.Path("databases").glob("**/*.json")):
+              try:
+                  json.loads(p.read_text(encoding="utf-8"))
+              except Exception as e:
+                  bad.append(f"{p}: {e}")
           if bad:
               sys.exit("Invalid config files:\n" + "\n".join(bad))
-          print("All config/*.yaml and config/*.json files parse.")
+          print("All config and databases YAML/JSON files parse.")
           PY
 
       - name: SQL glossary & relationship drift validator
-        run: python src/core/sql_drift_validator.py
+        run: python -m src.sql.safety.drift_validator
 
       - name: Offline eval dataset validator
-        run: python evals/Antarkosh/run_eval.py --offline
+        run: python evals/run_eval.py --offline
 
   # ---------------------------------------------------------------------------
   # Python lint. Only real-error rules block the build; the wider ruleset has a
@@ -138,7 +148,7 @@ jobs:
           pip install pytest pytest-asyncio
 
       - name: Run tests (excluding `live`)
-        run: pytest -v -m "not live" --ignore=tests/golden -ra
+        run: pytest -v -m "not live" --ignore=tests/golden --ignore=tests/rag/test_local_qdrant_integration.py -ra
 
   # ---------------------------------------------------------------------------
   # Same fake embeddings, but a REAL Qdrant server: collection schema, dense +
@@ -195,7 +205,7 @@ jobs:
           exit 1
 
       - name: Run Qdrant integration tests
-        run: pytest -v tests/test_local_qdrant_integration.py -ra
+        run: pytest -v tests/rag/test_local_qdrant_integration.py -ra
 
   # ---------------------------------------------------------------------------
   # React UI (Antarkosh_UI). The build output is committed to frontend/ and

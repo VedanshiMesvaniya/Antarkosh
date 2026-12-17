@@ -12,8 +12,11 @@ from fastapi.staticfiles import StaticFiles
 import sys
 from pathlib import Path
 
+from src.core.config import PROJECT_ROOT, settings
+from src.core.paths import contained_path
+
 # Ensure project root is in sys.path and fix namespace shadowing if launched from subdirectories
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_PROJECT_ROOT = PROJECT_ROOT
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 if "src" in sys.modules:
@@ -25,15 +28,16 @@ if "src" in sys.modules:
         except Exception:
             pass
 
-from src.core.config import PROJECT_ROOT, settings
-from src.core.paths import contained_path
-
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
     datefmt="%H:%M:%S",
 )
+
+# httpx logs every request URL at INFO, and Gemini's REST URL carries the API key as a query parameter: keep keys out of logs.
+for _http_logger in ("httpx", "httpcore"):
+    logging.getLogger(_http_logger).setLevel(logging.WARNING)
 
 logger = logging.getLogger(__name__)
 
@@ -55,9 +59,16 @@ async def lifespan(app: FastAPI):
     Everything here is best-effort — a failure must never block the app from
     serving.
     """
+    # Ensure local or remote Qdrant is active before vector operations
+    try:
+        from src.core.qdrant_service import ensure_qdrant_running, stop_qdrant
+        await ensure_qdrant_running()
+    except Exception:
+        logger.exception("Failed to initialize Qdrant service — continuing without it")
+
     if settings.qdrant_configured:
         try:
-            from src.pipeline.ingestion import reconcile_active_flags
+            from src.rag.ingestion import reconcile_active_flags
 
             summary = await reconcile_active_flags()
             logger.info("Startup reconcile: %s", summary)
@@ -66,7 +77,7 @@ async def lifespan(app: FastAPI):
 
     if settings.auto_ingest_on_startup:
         try:
-            from src.pipeline.folder_ingestion import scan_and_ingest
+            from src.rag.folder_ingestion import scan_and_ingest
 
             result = await scan_and_ingest()
             logger.info("Startup folder scan: %s", result.message)
@@ -75,7 +86,7 @@ async def lifespan(app: FastAPI):
 
     scan_task = None
     if settings.auto_ingest_interval_seconds > 0:
-        from src.pipeline.folder_ingestion import run_periodic_scan
+        from src.rag.folder_ingestion import run_periodic_scan
 
         scan_task = asyncio.create_task(
             run_periodic_scan(settings.auto_ingest_interval_seconds)
@@ -90,6 +101,11 @@ async def lifespan(app: FastAPI):
                 await scan_task
             except asyncio.CancelledError:
                 pass
+        try:
+            from src.core.qdrant_service import stop_qdrant
+            stop_qdrant()
+        except Exception:
+            pass
 
 
 app = FastAPI(

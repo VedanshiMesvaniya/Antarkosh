@@ -258,8 +258,74 @@ export async function scanIngestFolder() {
   return response.data
 }
 
-export async function syncSchema() {
-  const response = await http.post('/settings/sync-schema')
+export async function syncSchema(dbId) {
+  // No id = the main database (erp_main), exactly as before.
+  const response = await http.post('/settings/sync-schema', null, { params: dbId ? { db_id: dbId } : {} })
+  return response.data
+}
+
+// Admin-only: live database connection (password is never returned by the server).
+export async function getDbConnection() {
+  const response = await http.get('/settings/database')
+  return response.data
+}
+
+export async function testDbConnection(payload) {
+  const response = await http.post('/settings/database/test', payload)
+  return response.data
+}
+
+export async function saveDbConnection(payload) {
+  const response = await http.post('/settings/database', payload)
+  return response.data
+}
+
+// Admin-only: any database by id. Saving a NEW id creates that database's folder.
+export async function listAdminDatabases() {
+  const response = await http.get('/admin/databases')
+  return response.data
+}
+
+export async function getDbConnectionFor(dbId) {
+  const response = await http.get(`/databases/${dbId}/connection`)
+  return response.data
+}
+
+export async function testDbConnectionFor(dbId, payload) {
+  const response = await http.post(`/databases/${dbId}/test`, payload)
+  return response.data
+}
+
+export async function saveDbConnectionFor(dbId, payload) {
+  const response = await http.post(`/databases/${dbId}/connection`, payload)
+  return response.data
+}
+
+// Database admins: the engine list for the form, and connect / test ANY database. Leave db_id empty and the
+// server derives the id from the database name, creates its folder and records you as the owner.
+export async function getEngineCatalog() {
+  const response = await http.get('/admin/database-engines')
+  return response.data
+}
+
+export async function testConnectDatabase(payload) {
+  const response = await http.post('/databases/connect/test', payload)
+  return response.data
+}
+
+export async function connectDatabase(payload) {
+  const response = await http.post('/databases/connect', payload)
+  return response.data
+}
+
+// Every user: which database my questions are answered from.
+export async function getMyDatabase() {
+  const response = await http.get('/me/database')
+  return response.data
+}
+
+export async function setMyDatabase(dbId) {
+  const response = await http.put('/me/database', { db_id: dbId || null })
   return response.data
 }
 
@@ -279,6 +345,36 @@ export async function logoutApi() {
 
 export async function getMeApi() {
   const response = await http.get('/auth/me')
+  return response.data
+}
+
+export async function getUsersApi() {
+  const response = await http.get('/users')
+  return response.data
+}
+
+export async function getDocumentAccessApi(documentId) {
+  const response = await http.get(`/documents/${documentId}/access`)
+  return response.data
+}
+
+export async function updateDocumentAccessApi(documentId, allowedUsers) {
+  const response = await http.post(`/documents/${documentId}/access`, {
+    allowed_users: allowedUsers,
+  })
+  return response.data
+}
+
+// Admin-only: control which signed-in users may select and query a database.
+export async function getDatabaseAccessApi(dbId) {
+  const response = await http.get(`/databases/${dbId}/access`)
+  return response.data
+}
+
+export async function updateDatabaseAccessApi(dbId, allowedUsers) {
+  const response = await http.post(`/databases/${dbId}/access`, {
+    allowed_users: allowedUsers,
+  })
   return response.data
 }
 

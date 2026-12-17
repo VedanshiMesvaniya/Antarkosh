@@ -1,207 +1,342 @@
 # Provider routing configuration
-# Each task maps to an ordered fallback chain of provider+model pairs.
-# The router tries them in priority order, falling back on rate-limit or error.
+# Each task maps to an ordered fallback chain of provider+model pairs. The router tries them in priority order and falls back on a
+# rate limit or error. Order of preference:
+#   everyday tasks ........ openrouter (Google Gemma 4) -> groq (openai/gpt-oss-120b) -> nvidia_nim -> gemini (last resort)
+#   sql (reasoning/repair). groq (qwen/qwen3.8-27b, SQL-only) -> gemini (gemini-3.6-flash) -> nvidia_nim -> openrouter
+#   large synthesis ....... gemini (gemini-3.1-flash-lite) -> nvidia_nim -> openrouter -> groq (openai/gpt-oss-120b)
+# NOTE: set DEFAULT_PROVIDER=auto (env / render.yaml). A concrete default provider is "pinned" to the front of EVERY task and
+# would override the task-specific SQL / synthesis chains above.
 #
-# Model IDs verified against live API endpoints, September 2026.
+# Every model is a FREE model; IDs and limits were checked against the providers' live catalogs.
+#   openrouter  free ":free" models, 20 requests/min and 50-200 requests/day PER MODEL. Gemma 4 31B/26B and
+#               nvidia/nemotron-3.5-super-vl:free support vision. Dead and removed:
+#               meta-llama/llama-3.3-70b-instruct:free, qwen/qwq-32b:free, qwen/qwen3.6-plus-preview:free, openai/gpt-oss-120b:free.
+#   groq        free: qwen/qwen3.8-27b (SQL reasoning & repair only) and openai/gpt-oss-120b (everyday tasks):
+#               30 requests/min, 1,000/day, 8,000 tokens/MIN per model.
+#   nvidia_nim  free trial API (build.nvidia.com), 40 requests/min, long context (nvidia/nemotron-3.5-super-vl-120b-a12b replaces EOL llama-3.2-11b-vision).
+#   gemini      gemini-3.6-flash (SQL fallback via thinkingLevel: minimal) and gemini-3.1-flash-lite (general RAG & vision).
+# Data note: free endpoints (NVIDIA, Google free tier, OpenRouter free) may log prompts or use them to improve models.
 
 tasks:
-
-  # Stage 2b — Semantic document classification
   semantic_classification:
     providers:
-      - provider: gemini
-        model: gemini-3.5-flash
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 1
-      - provider: groq
-        model: openai/gpt-oss-20b
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
         priority: 2
+      - provider: groq
+        model: openai/gpt-oss-120b
+        priority: 3
       - provider: nvidia_nim
         model: nvidia/nemotron-3.5-lightning-30b-a3b
-        priority: 3
+        priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
 
-  # Stages 4/5 — Vision-LLM OCR and layout analysis
   ocr_vision:
     providers:
-      - provider: gemini
-        model: gemini-3.5-flash
+      - provider: openrouter
+        model: nvidia/nemotron-3.5-super-vl:free
         priority: 1
-      - provider: nvidia_nim
-        model: meta/llama-3.2-11b-vision-instruct
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 2
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
+        priority: 3
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-super-vl-120b-a12b
+        priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
 
   layout_analysis:
     providers:
-      - provider: gemini
-        model: gemini-3.5-flash
+      - provider: openrouter
+        model: nvidia/nemotron-3.5-super-vl:free
         priority: 1
-      - provider: nvidia_nim
-        model: meta/llama-3.2-11b-vision-instruct
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 2
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
+        priority: 3
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-super-vl-120b-a12b
+        priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
 
-  # Stage 6 — Table extraction (vision fallback)
   table_extraction:
     providers:
-      - provider: gemini
-        model: gemini-3.5-flash
+      - provider: openrouter
+        model: nvidia/nemotron-3.5-super-vl:free
         priority: 1
-      - provider: nvidia_nim
-        model: meta/llama-3.2-11b-vision-instruct
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 2
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
+        priority: 3
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-super-vl-120b-a12b
+        priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
 
-  # Stage 7 — Charts and graphs
   chart_analysis:
     providers:
-      - provider: gemini
-        model: gemini-3.5-flash
+      - provider: openrouter
+        model: nvidia/nemotron-3.5-super-vl:free
         priority: 1
-      - provider: nvidia_nim
-        model: meta/llama-3.2-11b-vision-instruct
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 2
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
+        priority: 3
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-super-vl-120b-a12b
+        priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
 
-  # Stage 8 — General image understanding
   image_understanding:
     providers:
-      - provider: gemini
-        model: gemini-3.5-flash
+      - provider: openrouter
+        model: nvidia/nemotron-3.5-super-vl:free
         priority: 1
-      - provider: nvidia_nim
-        model: meta/llama-3.2-11b-vision-instruct
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 2
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
+        priority: 3
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-super-vl-120b-a12b
+        priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
 
-  # Stage 14 — Generation tasks
   general_qa:
     providers:
-      - provider: gemini
-        model: gemini-3.5-flash
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 1
-      - provider: groq
-        model: qwen/qwen3.8-27b
-        priority: 2
-      - provider: nvidia_nim
-        model: nvidia/nemotron-3.5-lightning-30b-a3b
-        priority: 3
-      - provider: groq
-        model: openai/gpt-oss-20b
-        priority: 4
-
-  reasoning:
-    providers:
-      - provider: gemini
-        model: gemini-3.5-flash
-        priority: 1
-      - provider: nvidia_nim
-        model: nvidia/nemotron-3.5-lightning-30b-a3b
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
         priority: 2
       - provider: groq
-        model: openai/gpt-oss-20b
+        model: openai/gpt-oss-120b
         priority: 3
-      - provider: groq
-        model: qwen/qwen3.8-27b
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-lightning-30b-a3b
         priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
 
   extraction:
     providers:
-      - provider: gemini
-        model: gemini-3.5-flash
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 1
-      - provider: nvidia_nim
-        model: nvidia/nemotron-3.5-lightning-30b-a3b
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
         priority: 2
       - provider: groq
-        model: qwen/qwen3.8-27b
+        model: openai/gpt-oss-120b
         priority: 3
-      - provider: groq
-        model: openai/gpt-oss-20b
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-lightning-30b-a3b
         priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
 
   summarization:
     providers:
-      - provider: gemini
-        model: gemini-3.5-flash
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 1
-      - provider: nvidia_nim
-        model: nvidia/nemotron-3.5-lightning-30b-a3b
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
         priority: 2
       - provider: groq
-        model: openai/gpt-oss-20b
+        model: openai/gpt-oss-120b
         priority: 3
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-lightning-30b-a3b
+        priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
 
   fast_support:
     providers:
-      - provider: groq
-        model: openai/gpt-oss-20b
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 1
-      - provider: gemini
-        model: gemini-3.5-flash
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
         priority: 2
+      - provider: groq
+        model: openai/gpt-oss-120b
+        priority: 3
       - provider: nvidia_nim
         model: nvidia/nemotron-3.5-lightning-30b-a3b
+        priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
+
+  chat_title:
+    providers:
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
+        priority: 1
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
+        priority: 2
+      - provider: groq
+        model: openai/gpt-oss-120b
         priority: 3
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-lightning-30b-a3b
+        priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
 
   classification:
     providers:
-      - provider: groq
-        model: openai/gpt-oss-20b
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 1
-      - provider: gemini
-        model: gemini-3.5-flash
-        priority: 2
-      - provider: nvidia_nim
-        model: nvidia/nemotron-3.5-lightning-30b-a3b
-        priority: 3
-
-  repair:
-    providers:
-      - provider: gemini
-        model: gemini-3.5-flash
-        priority: 1
-      - provider: groq
-        model: qwen/qwen3.8-27b
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
         priority: 2
       - provider: groq
-        model: openai/gpt-oss-20b
+        model: openai/gpt-oss-120b
         priority: 3
       - provider: nvidia_nim
         model: nvidia/nemotron-3.5-lightning-30b-a3b
         priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
+
+  micro_synthesis:
+    providers:
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
+        priority: 1
+      - provider: openrouter
+        model: google/gemma-4-26b-a4b-it:free
+        priority: 2
+      - provider: groq
+        model: openai/gpt-oss-120b
+        priority: 3
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-lightning-30b-a3b
+        priority: 4
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 5
+
+  # Schema sync (column meaning): hundreds of batch calls, so it uses NVIDIA / Groq first and keeps the small free quotas of
+  # openrouter and gemini for interactive questions.
+  schema_sync:
+    providers:
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-lightning-30b-a3b
+        priority: 1
+      - provider: groq
+        model: openai/gpt-oss-120b
+        priority: 2
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
+        priority: 3
+      - provider: gemini
+        model: gemini-3.1-flash-lite
+        priority: 4
+
+  # SQL reasoning & repair exclusively use Groq's qwen/qwen3.8-27b first, falling back to Gemini 3.6 Flash, then NIM/OpenRouter.
+  reasoning:
+    providers:
+      - provider: groq
+        model: qwen/qwen3.8-27b
+        priority: 1
+      - provider: gemini
+        model: gemini-3.6-flash
+        priority: 2
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3-ultra-550b-a55b
+        priority: 3
+      - provider: openrouter
+        model: nvidia/nemotron-3-ultra-550b-a55b:free
+        priority: 4
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
+        priority: 5
+
+  repair:
+    providers:
+      - provider: groq
+        model: qwen/qwen3.8-27b
+        priority: 1
+      - provider: gemini
+        model: gemini-3.6-flash
+        priority: 2
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3-ultra-550b-a55b
+        priority: 3
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3.5-lightning-30b-a3b
+        priority: 4
+      - provider: openrouter
+        model: nvidia/nemotron-3-ultra-550b-a55b:free
+        priority: 5
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
+        priority: 6
 
   synthesis:
     providers:
       - provider: gemini
-        model: gemini-3.5-flash
+        model: gemini-3.1-flash-lite
         priority: 1
-      - provider: groq
-        model: qwen/qwen3.8-27b
-        priority: 2
       - provider: nvidia_nim
         model: nvidia/nemotron-3.5-lightning-30b-a3b
+        priority: 2
+      - provider: nvidia_nim
+        model: nvidia/nemotron-3-ultra-550b-a55b
         priority: 3
-      - provider: groq
-        model: openai/gpt-oss-20b
+      - provider: openrouter
+        model: google/gemma-4-31b-it:free
         priority: 4
-
-  micro_synthesis:
-    providers:
       - provider: groq
-        model: openai/gpt-oss-20b
-        priority: 1
-      - provider: gemini
-        model: gemini-3.5-flash
-        priority: 2
-      - provider: nvidia_nim
-        model: nvidia/nemotron-3.5-lightning-30b-a3b
-        priority: 3
+        model: openai/gpt-oss-120b
+        priority: 5
 
 provider_routing:
   reasoning:
-    preferred: ["gemini", "groq"]
-    fallback: ["nvidia_nim"]
-  repair:
-    preferred: ["gemini", "groq"]
-    fallback: ["nvidia_nim"]
-  synthesis:
-    preferred: ["gemini", "groq"]
-    fallback: ["nvidia_nim"]
-  micro_synthesis:
     preferred: ["groq", "gemini"]
-    fallback: ["nvidia_nim"]
+    fallback: ["nvidia_nim", "openrouter"]
+  repair:
+    preferred: ["groq", "gemini"]
+    fallback: ["nvidia_nim", "openrouter"]
+  synthesis:
+    preferred: ["gemini", "nvidia_nim"]
+    fallback: ["openrouter", "groq"]
+  micro_synthesis:
+    preferred: ["openrouter", "groq"]
+    fallback: ["nvidia_nim", "gemini"]

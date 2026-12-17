@@ -32,6 +32,7 @@ wheels/
 # Runtime data
 data/*.json
 data/*.jsonl
+data/*.lock
 data/uploads/
 data/processed/
 data/qdrant_local/
@@ -41,10 +42,15 @@ data/qdrant_local/
 # IDEs & OS
 .vscode/
 .idea/
+.agent/
+.agents/
+.planning/
 *.swp
 *.swo
 .DS_Store
 Thumbs.db
+skills-lock.json
+
 
 # Transfer / Bundle artifacts
 *.bundle
@@ -59,4 +65,24 @@ evals/**/results/
 # SQLite databases
 *.db
 
+
+config/db_connection.json
+config/connections.json
+config/ingestion.json
+config/feature_flags.yaml
 qdrant/
+data/sessions.json
+data/sqlite/
+
+# Multi-database: ignore any NEW database directories except the demo & template
+# Only erp_main (demo) and _template are tracked in git.
+databases/*/
+!databases/erp_main/
+!databases/_template/
+!databases/README.md
+
+# Multi-database learned state
+databases/*/learned/*
+!databases/*/learned/.gitkeep
+
+

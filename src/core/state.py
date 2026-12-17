@@ -117,7 +117,10 @@ class UIStateManager:
         if dirty:
             self.save_chats(chats)
 
-        if user_id and user_id not in ("*", "all", "anonymous", "admin"):
+        # Chats are private to their owner. Administrators manage databases and
+        # access grants, but do not receive an implicit right to read users'
+        # conversations.
+        if user_id and user_id not in ("*", "all", "anonymous"):
             return [
                 c for c in chats
                 if (c.get("userId") or c.get("user_id")) in (user_id, "system", "shared")

@@ -1,0 +1,1070 @@
+{
+ "database": "qts_ais",
+ "about": "The 17 questions Antarkosh was tested with on 14 Dec 2026, with the SQL it generated then (baseline_sql, with a verdict from review against the schema and policy scripts) and reviewed reference SQL. 'expect: ask' means the question leaves a value open or uses a word the policy says to ask about, so the right reply is a question back; 'filled_question' is the same question with the value given.",
+ "sources": "Built from QTSscript.sql (schema) and Policy_SP_v4.sql (confirmed joins) on 2026-12-16. schema_subset holds only the tables these queries use; approved_joins only the join pairs between them (policy confirmed joins plus declared foreign keys).",
+ "schema_subset": {
+  "tables": {
+   "customertotals_new": [
+    "id",
+    "supplier_code",
+    "plant_code",
+    "customer_id",
+    "tier_id",
+    "report_month",
+    "report_year",
+    "type",
+    "pcs_shipped",
+    "shipped_ds",
+    "pcs_reject",
+    "reject_ds",
+    "rescinded",
+    "data_source",
+    "wc",
+    "wc_ds",
+    "datemodified",
+    "creation_date",
+    "modified_date",
+    "id"
+   ],
+   "gen_customer_plants": [
+    "customer_plant_id",
+    "customer_id",
+    "customer_plant_name",
+    "creation_date",
+    "modified_date",
+    "customer_plant_id"
+   ],
+   "gen_customers": [
+    "customer_id",
+    "customer_name",
+    "customer_logo_name",
+    "customer_type_id",
+    "creation_date",
+    "modified_date",
+    "ltl",
+    "customer_id",
+    "customer_name"
+   ],
+   "gen_division_master": [
+    "division_id",
+    "label",
+    "active",
+    "creation_date",
+    "modified_date",
+    "division_id",
+    "label"
+   ],
+   "gen_part_master": [
+    "part_number",
+    "part_description",
+    "unit_of_measure",
+    "commodity_master_id",
+    "active",
+    "creation_date",
+    "modified_date",
+    "prinbr",
+    "fob_id",
+    "fob_seq",
+    "part_master_id",
+    "first_received",
+    "part_number",
+    "prinbr",
+    "fob_id",
+    "fob_seq"
+   ],
+   "gen_plant_master": [
+    "prinbr",
+    "prname",
+    "prttll",
+    "prttls",
+    "prabbr",
+    "pradr1",
+    "pradr2",
+    "pradr3",
+    "prcity",
+    "prste",
+    "prprov",
+    "prpcde",
+    "prasdt",
+    "praedt",
+    "country_name",
+    "active",
+    "creation_date",
+    "modified_date",
+    "division_id",
+    "region_id",
+    "time_zone_id",
+    "daylight_savings",
+    "parent",
+    "common_name",
+    "master_record",
+    "plant_type_id",
+    "ltl",
+    "cr_flag",
+    "prinbr"
+   ],
+   "gen_pr_types": [
+    "pr_type_id",
+    "label",
+    "active",
+    "creation_date",
+    "modified_date",
+    "pr_type_id",
+    "label"
+   ],
+   "gen_record_status": [
+    "record_status_id",
+    "label",
+    "creation_date",
+    "modified_date",
+    "active",
+    "record_status_id",
+    "label"
+   ],
+   "gen_ship_point_master": [
+    "ship_point_master_id",
+    "fob_id",
+    "fob_seq",
+    "active",
+    "name",
+    "address_1",
+    "address_2",
+    "address_3",
+    "city",
+    "state",
+    "country",
+    "creation_date",
+    "modified_date",
+    "ltl",
+    "ship_point_master_id",
+    "fob_id",
+    "fob_seq"
+   ],
+   "gen_sqts_status": [
+    "sqts_status_id",
+    "label",
+    "active",
+    "creation_date",
+    "modified_date",
+    "sqts_status_id"
+   ],
+   "gen_supplier_codes": [
+    "supplier_code_id",
+    "customer_id",
+    "supplier_code",
+    "supplier_code_status_id",
+    "division_id",
+    "creation_date",
+    "modified_date",
+    "active",
+    "prinbr",
+    "supplier_code_id"
+   ],
+   "gen_supplier_master": [
+    "supplier_master_id",
+    "corp_id",
+    "active",
+    "name",
+    "address_1",
+    "address_2",
+    "address_3",
+    "city",
+    "state",
+    "country",
+    "creation_date",
+    "modified_date",
+    "supplier_master_id"
+   ],
+   "gen_supplier_master_to_ship_point_master": [
+    "supplier_master_to_ship_point_master_id",
+    "fob_id",
+    "fob_seq",
+    "corp_id",
+    "active",
+    "creation_date",
+    "modified_date",
+    "supplier_master_to_ship_point_master_id",
+    "fob_id",
+    "fob_seq",
+    "corp_id"
+   ],
+   "part_master_2013": [
+    "part_master_id",
+    "part_number",
+    "part_description",
+    "last_received",
+    "plant",
+    "fob_id",
+    "fob_seq",
+    "ship_point",
+    "supplier_name"
+   ],
+   "pr_main": [
+    "pr_main_id",
+    "pr_number",
+    "division_id",
+    "product_group_id",
+    "creation_date",
+    "user_profile_id",
+    "pr_type_id",
+    "pr_sub_type_id",
+    "problem_statement",
+    "date_reported",
+    "date_opened",
+    "date_closed",
+    "date_rescinded",
+    "wc_number",
+    "part_number",
+    "part_desc",
+    "dispute",
+    "rescinded",
+    "rescinded_reason",
+    "qty_changed",
+    "official_reject_qty",
+    "reported_by",
+    "title",
+    "phone",
+    "organization",
+    "fax",
+    "email",
+    "customer_id",
+    "tier_id",
+    "pass_thru",
+    "prse_impact",
+    "prse_impact_pi",
+    "prse_date",
+    "prse_comment",
+    "pr_impact_category_id",
+    "pr_impact_sub_category_id",
+    "record_type_id",
+    "record_deleted",
+    "process_id",
+    "defect_id",
+    "deleted_by",
+    "prse_impact_prev",
+    "modified_date",
+    "read_across",
+    "third_party_containment_id",
+    "third_party_containment_comments",
+    "record_status_id",
+    "defect_category_id",
+    "defect_sub_category_id",
+    "major_disruption",
+    "spill",
+    "logic_record_id",
+    "pr_main_id",
+    "pr_number"
+   ],
+   "qc_concern_status": [
+    "concern_status_id",
+    "concern_status_name",
+    "concern_status_desc",
+    "modified_date",
+    "creation_date",
+    "language_id",
+    "active",
+    "concern_status_id"
+   ],
+   "qc_main": [
+    "qc_id",
+    "qc_date",
+    "customer_id",
+    "customer_plant_id",
+    "prinbr",
+    "part_number",
+    "part_desc",
+    "prog_id",
+    "cust_concern_no",
+    "status_id",
+    "disputed",
+    "part_status",
+    "rppm",
+    "cont_act_id",
+    "qty_rej",
+    "std_rej_id",
+    "conc_desc",
+    "cost",
+    "modified_date",
+    "creation_date",
+    "user_profile_id",
+    "language_id",
+    "concern_type_id",
+    "commodity_id",
+    "std_part_desc_id",
+    "primary_cause_id",
+    "secondary_cause_id",
+    "qcnoautogen",
+    "active",
+    "best_practice",
+    "read_across",
+    "ra_status",
+    "mail_dist",
+    "prr_type",
+    "qty_rej_ppm",
+    "qn_1lreminder_last_updated",
+    "qn_2lreminder_last_updated",
+    "std_process_id",
+    "qpa_element_id",
+    "severity_id",
+    "fivem_id",
+    "qc_id"
+   ],
+   "qm_logic_records": [
+    "logic_record_id",
+    "supplier_code_id",
+    "product_group_id",
+    "customer_platform_id",
+    "record_type_id",
+    "tier_id",
+    "inactive_date",
+    "start_date",
+    "creation_date",
+    "modified_date",
+    "logic_record_id"
+   ],
+   "qm_official_received_qty": [
+    "official_received_qty_id",
+    "supplier_code_id",
+    "report_date",
+    "rejects",
+    "produced",
+    "wc",
+    "record_type_id",
+    "creation_date",
+    "modified_date",
+    "official_received_qty_id"
+   ],
+   "sqts_cost_recovery": [
+    "sqts_cost_recovery_id",
+    "qn_number",
+    "rate_type_id",
+    "rate_type_desc",
+    "hours",
+    "noofpeople",
+    "rate",
+    "price",
+    "currency",
+    "notes",
+    "locked",
+    "addeditem",
+    "creation_date",
+    "modified_date",
+    "deleted",
+    "sqts_cost_recovery_id"
+   ],
+   "sqts_currencies": [
+    "currency_id",
+    "currency_name",
+    "active",
+    "creation_date",
+    "modified_date",
+    "currency_id"
+   ],
+   "sqts_main_lear": [
+    "qn_number",
+    "prinbr",
+    "sqts_status_id",
+    "sqts_user_profile_id",
+    "sqts_type_id",
+    "sqts_type_lvl2_id",
+    "sqts_type_lvl3_id",
+    "problem_description",
+    "comments",
+    "record_type_id",
+    "affect_ppm",
+    "pisc",
+    "pig_pisc",
+    "pig_pisc_comments",
+    "repeat_issue",
+    "repeat_qn_number",
+    "customer_incident",
+    "customer_wc_number",
+    "over_ride_date",
+    "effective_date",
+    "creation_date",
+    "modified_date",
+    "ship_point_master_id",
+    "lqts_pr_number",
+    "sqts_containment_level_id",
+    "premium_freight",
+    "premium_freight_requirements",
+    "rescinded",
+    "rescinded_comments",
+    "record_deleted",
+    "qn_reference_number",
+    "corrective_action_requirement_id",
+    "corrective_action_due_date",
+    "corrective_action",
+    "on_time",
+    "accurate",
+    "approved",
+    "responsible_party_id",
+    "over_ride_last_checked",
+    "closure_pending_date",
+    "sqts_defect_category_id",
+    "sqts_defect_sub_category_id",
+    "beta",
+    "automate_cs2",
+    "cr_flag",
+    "qn_number"
+   ],
+   "sqts_main_lear_parts": [
+    "sqts_main_lear_parts_lid",
+    "qn_number",
+    "lear_part_reference_number",
+    "unit_of_measure",
+    "qty_scrap",
+    "qty_reworked",
+    "creation_date",
+    "modified_date",
+    "part_master_id",
+    "sqts_main_lear_parts_lid"
+   ],
+   "sqts_main_supplier": [
+    "sqts_main_supplier_lid",
+    "qn_number",
+    "disputed",
+    "part_number_xref1",
+    "part_number_xref2",
+    "problem_description",
+    "containment_action_description",
+    "containment_action_actual_date",
+    "containment_verificataion_validation_description",
+    "containment_in_24",
+    "containment_in_24_comments",
+    "containment_break",
+    "containment_break_comments",
+    "in_house_qty_suspect",
+    "in_house_qty_inspected",
+    "in_house_qty_defective",
+    "in_house_qty_reworked",
+    "external_qty_suspect",
+    "external_qty_inspected",
+    "external_qty_defective",
+    "external_qty_reworked",
+    "root_cause_description",
+    "failure_mode_id",
+    "root_cause_verification",
+    "escape_point_description",
+    "permanent_corrective_action_description",
+    "pca_target_date",
+    "pca_actual_date",
+    "verification_validation_description",
+    "preventive_action_description",
+    "pva_target_date",
+    "pva_actual_date",
+    "other_applications",
+    "creation_date",
+    "modified_date",
+    "closure_pending_date",
+    "sqts_main_supplier_lid"
+   ],
+   "sqts_recovery_parts": [
+    "sqts_recovery_part_id",
+    "qn_number",
+    "part_number",
+    "part_description",
+    "lear_part_reference_number",
+    "unit_of_measure",
+    "qty_scrap",
+    "cost",
+    "creation_date",
+    "modified_date",
+    "deleted",
+    "currency",
+    "sqts_recovery_part_id"
+   ]
+  },
+  "approved_joins": [
+   [
+    "customertotals_new.customer_id",
+    "gen_customers.customer_id"
+   ],
+   [
+    "customertotals_new.plant_code",
+    "gen_plant_master.prinbr"
+   ],
+   [
+    "gen_customer_plants.customer_id",
+    "gen_customers.customer_id"
+   ],
+   [
+    "gen_customer_plants.customer_plant_id",
+    "qc_main.customer_plant_id"
+   ],
+   [
+    "gen_customers.customer_id",
+    "gen_supplier_codes.customer_id"
+   ],
+   [
+    "gen_customers.customer_id",
+    "pr_main.customer_id"
+   ],
+   [
+    "gen_customers.customer_id",
+    "qc_main.customer_id"
+   ],
+   [
+    "gen_division_master.division_id",
+    "gen_plant_master.division_id"
+   ],
+   [
+    "gen_division_master.division_id",
+    "gen_supplier_codes.division_id"
+   ],
+   [
+    "gen_division_master.division_id",
+    "pr_main.division_id"
+   ],
+   [
+    "gen_part_master.fob_id",
+    "gen_ship_point_master.fob_id"
+   ],
+   [
+    "gen_part_master.fob_seq",
+    "gen_ship_point_master.fob_seq"
+   ],
+   [
+    "gen_part_master.part_master_id",
+    "sqts_main_lear_parts.part_master_id"
+   ],
+   [
+    "gen_part_master.prinbr",
+    "gen_plant_master.prinbr"
+   ],
+   [
+    "gen_plant_master.prinbr",
+    "gen_supplier_codes.prinbr"
+   ],
+   [
+    "gen_plant_master.prinbr",
+    "qc_main.prinbr"
+   ],
+   [
+    "gen_plant_master.prinbr",
+    "sqts_main_lear.prinbr"
+   ],
+   [
+    "gen_pr_types.pr_type_id",
+    "pr_main.pr_type_id"
+   ],
+   [
+    "gen_record_status.record_status_id",
+    "pr_main.record_status_id"
+   ],
+   [
+    "gen_ship_point_master.fob_id",
+    "gen_supplier_master_to_ship_point_master.fob_id"
+   ],
+   [
+    "gen_ship_point_master.fob_seq",
+    "gen_supplier_master_to_ship_point_master.fob_seq"
+   ],
+   [
+    "gen_ship_point_master.ship_point_master_id",
+    "sqts_main_lear.ship_point_master_id"
+   ],
+   [
+    "gen_sqts_status.sqts_status_id",
+    "sqts_main_lear.sqts_status_id"
+   ],
+   [
+    "gen_supplier_codes.supplier_code_id",
+    "qm_logic_records.supplier_code_id"
+   ],
+   [
+    "gen_supplier_codes.supplier_code_id",
+    "qm_official_received_qty.supplier_code_id"
+   ],
+   [
+    "gen_supplier_master.corp_id",
+    "gen_supplier_master_to_ship_point_master.corp_id"
+   ],
+   [
+    "pr_main.logic_record_id",
+    "qm_logic_records.logic_record_id"
+   ],
+   [
+    "qc_concern_status.concern_status_id",
+    "qc_main.status_id"
+   ],
+   [
+    "sqts_cost_recovery.currency",
+    "sqts_currencies.currency_id"
+   ],
+   [
+    "sqts_cost_recovery.qn_number",
+    "sqts_main_lear.qn_number"
+   ],
+   [
+    "sqts_currencies.currency_id",
+    "sqts_recovery_parts.currency"
+   ],
+   [
+    "sqts_main_lear.qn_number",
+    "sqts_main_lear_parts.qn_number"
+   ],
+   [
+    "sqts_main_lear.qn_number",
+    "sqts_main_supplier.qn_number"
+   ],
+   [
+    "sqts_main_lear.qn_number",
+    "sqts_recovery_parts.qn_number"
+   ]
+  ]
+ },
+ "cases": [
+  {
+   "id": "Q1",
+   "question": "list all suppliers details from india",
+   "verdict": "correct",
+   "baseline_sql": "SELECT DISTINCT sm.corp_id, sm.name AS supplier_name, sm.address_1, sm.address_2, sm.address_3, sm.city, sm.state, sm.country FROM gen_supplier_master AS sm WHERE UPPER(LTRIM(RTRIM(sm.country))) = 'IND' ORDER BY sm.name",
+   "reference_sql": "SELECT DISTINCT sm.corp_id, sm.name AS supplier_name, sm.address_1, sm.address_2, sm.address_3, sm.city, sm.state, sm.country FROM gen_supplier_master AS sm WHERE UPPER(LTRIM(RTRIM(sm.country))) = 'IND' ORDER BY sm.name",
+   "checks": {
+    "tables": [
+     "gen_supplier_master"
+    ],
+    "filters": [
+     [
+      "gen_supplier_master",
+      "country"
+     ]
+    ]
+   },
+   "expect": "sql"
+  },
+  {
+   "id": "Q2",
+   "question": "List all live QNs with their number, plant number, status ID and creation date and problem description",
+   "verdict": "wrong",
+   "baseline_sql": "SELECT qm.qc_id AS qc_id, qm.cust_concern_no AS concern_number, qm.prinbr AS plant_number, qm.status_id AS status_id, qm.creation_date AS creation_date, qm.conc_desc AS problem_description FROM qc_main AS qm WHERE qm.active = 1 ORDER BY qm.creation_date DESC",
+   "reference_sql": "SELECT q.qn_number, q.PRINBR AS plant_number, q.sqts_status_id AS status_id, q.creation_date, q.problem_description FROM sqts_main_lear AS q WHERE q.record_deleted = 'N' ORDER BY q.creation_date DESC",
+   "checks": {
+    "tables": [
+     "sqts_main_lear"
+    ],
+    "not_tables": [
+     "qc_main"
+    ],
+    "filters": [
+     [
+      "sqts_main_lear",
+      "record_deleted"
+     ]
+    ]
+   },
+   "expect": "sql"
+  },
+  {
+   "id": "Q3",
+   "question": "List all currently open PR records along with details",
+   "verdict": "correct",
+   "baseline_sql": "SELECT pm.pr_main_id AS id, pm.pr_number, pm.problem_statement, pm.date_reported, pm.date_opened, grs.label AS record_status, gpt.label AS pr_type, pm.part_number, pm.part_desc, pm.reported_by FROM pr_main AS pm LEFT JOIN gen_record_status AS grs ON pm.record_status_id = grs.record_status_id LEFT JOIN gen_pr_types AS gpt ON pm.pr_type_id = gpt.pr_type_id WHERE (pm.record_deleted IN ('N', 'n') OR pm.record_deleted IS NULL) AND pm.record_status_id = 1 ORDER BY pm.date_opened DESC, pm.pr_number",
+   "reference_sql": "SELECT pm.pr_main_id AS id, pm.pr_number, pm.problem_statement, pm.date_reported, pm.date_opened, grs.label AS record_status, gpt.label AS pr_type, pm.part_number, pm.part_desc, pm.reported_by FROM pr_main AS pm LEFT JOIN gen_record_status AS grs ON pm.record_status_id = grs.record_status_id LEFT JOIN gen_pr_types AS gpt ON pm.pr_type_id = gpt.pr_type_id WHERE pm.record_deleted = 'N' AND pm.record_status_id = 1 ORDER BY pm.date_opened DESC, pm.pr_number",
+   "checks": {
+    "tables": [
+     "pr_main"
+    ],
+    "filters": [
+     [
+      "pr_main",
+      "record_status_id"
+     ],
+     [
+      "pr_main",
+      "record_deleted"
+     ]
+    ]
+   },
+   "expect": "sql"
+  },
+  {
+   "id": "Q4",
+   "question": "Show all currently open customer quality concerns.",
+   "verdict": "correct",
+   "baseline_sql": "SELECT qm.qc_id AS id, gc.customer_name AS customer_name, qm.part_number AS part_number, qm.part_desc AS part_description, qm.cust_concern_no AS customer_concern_number, qcs.concern_status_name AS status, qm.conc_desc AS concern_description, qm.creation_date AS creation_date FROM qc_main AS qm INNER JOIN gen_customers AS gc ON qm.customer_id = gc.customer_id INNER JOIN qc_concern_status AS qcs ON qm.status_id = qcs.concern_status_id WHERE qcs.concern_status_name LIKE '%Open%' ORDER BY gc.customer_name, qm.creation_date DESC",
+   "reference_sql": "SELECT qm.qc_id AS id, gc.customer_name, qm.part_number, qm.part_desc AS part_description, qm.cust_concern_no AS customer_concern_number, qcs.concern_status_name AS status, qm.conc_desc AS concern_description, qm.creation_date FROM qc_main AS qm INNER JOIN gen_customers AS gc ON qm.customer_id = gc.customer_id INNER JOIN qc_concern_status AS qcs ON qm.status_id = qcs.concern_status_id WHERE qm.status_id = 1 ORDER BY gc.customer_name, qm.creation_date DESC",
+   "checks": {
+    "tables": [
+     "qc_main"
+    ],
+    "filters_any": [
+     [
+      "qc_main",
+      "status_id"
+     ],
+     [
+      "qc_concern_status",
+      "concern_status_name"
+     ]
+    ]
+   },
+   "expect": "sql"
+  },
+  {
+   "id": "Q5",
+   "question": "Show each QN with its status name.",
+   "verdict": "wrong",
+   "baseline_sql": "SELECT qm.cust_concern_no AS customer_concern_number, qs.concern_status_name AS status_name FROM qc_main AS qm INNER JOIN qc_concern_status AS qs ON qm.status_id = qs.concern_status_id ORDER BY qm.cust_concern_no, qs.concern_status_name",
+   "reference_sql": "SELECT q.qn_number, s.label AS status_name FROM sqts_main_lear AS q LEFT JOIN gen_sqts_status AS s ON s.sqts_status_id = q.sqts_status_id WHERE q.record_deleted = 'N' ORDER BY q.qn_number",
+   "checks": {
+    "tables": [
+     "sqts_main_lear",
+     "gen_sqts_status"
+    ],
+    "not_tables": [
+     "qc_main"
+    ],
+    "joins": [
+     [
+      "sqts_main_lear.sqts_status_id",
+      "gen_sqts_status.sqts_status_id"
+     ]
+    ]
+   },
+   "expect": "sql"
+  },
+  {
+   "id": "Q6",
+   "question": "Show each live QN with its plant name, plant number, country and city.",
+   "verdict": "wrong",
+   "baseline_sql": "SELECT DISTINCT qc.cust_concern_no AS customer_concern_number, pm.PRNAME AS plant_name, pm.PRINBR AS plant_number, pm.country_name AS country, spm.city AS city FROM qc_main AS qc INNER JOIN gen_plant_master AS pm ON qc.prinbr = pm.PRINBR LEFT JOIN gen_ship_point_master AS spm ON pm.PRINBR = spm.fob_id WHERE qc.active = 1 ORDER BY plant_name, customer_concern_number",
+   "reference_sql": "SELECT q.qn_number, p.PRTTLS AS plant_name, q.PRINBR AS plant_number, p.country_name, p.PRCITY AS city FROM sqts_main_lear AS q LEFT JOIN gen_plant_master AS p ON p.PRINBR = q.PRINBR WHERE q.record_deleted = 'N' ORDER BY p.PRTTLS, q.qn_number",
+   "checks": {
+    "tables": [
+     "sqts_main_lear",
+     "gen_plant_master"
+    ],
+    "not_tables": [
+     "qc_main",
+     "gen_ship_point_master"
+    ],
+    "joins": [
+     [
+      "sqts_main_lear.PRINBR",
+      "gen_plant_master.PRINBR"
+     ]
+    ],
+    "not_joins": [
+     [
+      "gen_plant_master.PRINBR",
+      "gen_ship_point_master.fob_id"
+     ]
+    ]
+   },
+   "expect": "sql"
+  },
+  {
+   "id": "Q7",
+   "question": "Show PR that is live and all plants associated with it.",
+   "verdict": "wrong",
+   "baseline_sql": "SELECT pm.PRINBR AS plant_number, pm.PRNAME AS plant_name, pm.PRCITY AS city, pm.PRSTE AS state, pm.country_name AS country FROM gen_plant_master AS pm WHERE pm.active = 'A' ORDER BY pm.PRNAME",
+   "reference_sql": "SELECT DISTINCT pm.pr_number, p.PRINBR, p.PRTTLS AS plant_name, p.PRCITY, p.PRSTE, p.country_name FROM pr_main AS pm LEFT JOIN qm_logic_records AS lr ON lr.logic_record_id = pm.logic_record_id LEFT JOIN gen_supplier_codes AS sc ON sc.supplier_code_id = lr.supplier_code_id LEFT JOIN gen_plant_master AS p ON p.PRINBR = sc.prinbr WHERE pm.record_deleted = 'N' ORDER BY pm.pr_number",
+   "checks": {
+    "tables": [
+     "pr_main",
+     "qm_logic_records",
+     "gen_supplier_codes",
+     "gen_plant_master"
+    ],
+    "joins": [
+     [
+      "pr_main.logic_record_id",
+      "qm_logic_records.logic_record_id"
+     ],
+     [
+      "qm_logic_records.supplier_code_id",
+      "gen_supplier_codes.supplier_code_id"
+     ],
+     [
+      "gen_supplier_codes.prinbr",
+      "gen_plant_master.PRINBR"
+     ]
+    ],
+    "not_filters": [
+     [
+      "gen_plant_master",
+      "active"
+     ]
+    ]
+   },
+   "expect": "sql"
+  },
+  {
+   "id": "Q8",
+   "question": "Show each supplier with its registered ship points and ship-point locations.",
+   "verdict": "correct",
+   "baseline_sql": "SELECT DISTINCT sm.name AS supplier_name, spm.name AS ship_point_name, spm.city AS ship_point_city, spm.state AS ship_point_state, spm.country AS ship_point_country FROM gen_supplier_master AS sm JOIN gen_supplier_master_to_ship_point_master AS sspm ON sm.corp_id = sspm.corp_id JOIN gen_ship_point_master AS spm ON sspm.fob_id = spm.fob_id AND sspm.fob_seq = spm.fob_seq ORDER BY supplier_name, ship_point_name",
+   "reference_sql": "SELECT DISTINCT sm.corp_id, sm.name AS supplier_name, spm.name AS ship_point_name, spm.city AS ship_point_city, spm.state AS ship_point_state, spm.country AS ship_point_country FROM gen_supplier_master AS sm JOIN gen_supplier_master_to_ship_point_master AS sspm ON sm.corp_id = sspm.corp_id JOIN gen_ship_point_master AS spm ON sspm.fob_id = spm.fob_id AND sspm.fob_seq = spm.fob_seq ORDER BY supplier_name, ship_point_name",
+   "checks": {
+    "tables": [
+     "gen_supplier_master",
+     "gen_supplier_master_to_ship_point_master",
+     "gen_ship_point_master"
+    ],
+    "joins": [
+     [
+      "gen_supplier_master.corp_id",
+      "gen_supplier_master_to_ship_point_master.corp_id"
+     ],
+     [
+      "gen_supplier_master_to_ship_point_master.fob_id",
+      "gen_ship_point_master.fob_id"
+     ],
+     [
+      "gen_supplier_master_to_ship_point_master.fob_seq",
+      "gen_ship_point_master.fob_seq"
+     ]
+    ]
+   },
+   "expect": "sql"
+  },
+  {
+   "id": "Q9",
+   "question": "Show each customer quality concern with the customer name and plant name.",
+   "verdict": "partial",
+   "baseline_sql": "SELECT qc.qc_id AS id, c.customer_name, cp.customer_plant_name, qc.conc_desc AS concern_description, qc.qc_date FROM qc_main AS qc INNER JOIN gen_customers AS c ON qc.customer_id = c.customer_id LEFT JOIN gen_customer_plants AS cp ON qc.customer_plant_id = cp.customer_plant_id ORDER BY c.customer_name, cp.customer_plant_name, qc.qc_date DESC",
+   "reference_sql": "SELECT qc.qc_id AS id, qc.cust_concern_no, c.customer_name, p.PRTTLS AS plant_name, cp.customer_plant_name, qc.conc_desc AS concern_description, qc.qc_date FROM qc_main AS qc INNER JOIN gen_customers AS c ON qc.customer_id = c.customer_id LEFT JOIN gen_plant_master AS p ON p.PRINBR = qc.prinbr LEFT JOIN gen_customer_plants AS cp ON qc.customer_plant_id = cp.customer_plant_id ORDER BY c.customer_name, p.PRTTLS, qc.qc_date DESC",
+   "checks": {
+    "tables": [
+     "qc_main",
+     "gen_customers",
+     "gen_plant_master"
+    ],
+    "joins": [
+     [
+      "qc_main.prinbr",
+      "gen_plant_master.PRINBR"
+     ]
+    ]
+   },
+   "expect": "sql"
+  },
+  {
+   "id": "Q10",
+   "question": "For every live QN, identify the associated supplier and show the supplier's country and ship-point details.",
+   "verdict": "wrong",
+   "baseline_sql": "SELECT DISTINCT sm.name AS supplier_name, sm.country AS supplier_country, spm.name AS ship_point_name, spm.address_1 AS ship_point_address, spm.city AS ship_point_city, spm.country AS ship_point_country FROM gen_supplier_master AS sm JOIN gen_supplier_master_to_ship_point_master AS ssm ON sm.corp_id = ssm.corp_id JOIN gen_ship_point_master AS spm ON ssm.fob_id = spm.fob_id AND ssm.fob_seq = spm.fob_seq WHERE sm.active = 'Y' AND spm.active = 'Y'",
+   "reference_sql": "SELECT q.qn_number, sm.corp_id, sm.name AS supplier_name, sm.country AS supplier_country, sp.name AS ship_point_name, sp.city AS ship_point_city, sp.country AS ship_point_country FROM sqts_main_lear AS q LEFT JOIN gen_ship_point_master AS sp ON sp.ship_point_master_id = q.ship_point_master_id LEFT JOIN gen_supplier_master_to_ship_point_master AS l ON l.fob_id = sp.fob_id AND l.fob_seq = sp.fob_seq LEFT JOIN gen_supplier_master AS sm ON sm.corp_id = l.corp_id WHERE q.record_deleted = 'N' ORDER BY q.qn_number",
+   "checks": {
+    "tables": [
+     "sqts_main_lear",
+     "gen_ship_point_master",
+     "gen_supplier_master"
+    ],
+    "joins": [
+     [
+      "sqts_main_lear.ship_point_master_id",
+      "gen_ship_point_master.ship_point_master_id"
+     ]
+    ]
+   },
+   "expect": "sql"
+  },
+  {
+   "id": "Q11",
+   "question": "For each live PR, show its supplier code, plant, customer and division.",
+   "verdict": "wrong",
+   "baseline_sql": "SELECT p.pr_number, s.supplier_code, pm.PRNAME, c.customer_name, d.label FROM pr_main AS p LEFT JOIN gen_supplier_codes AS s ON p.customer_id = s.customer_id AND p.division_id = s.division_id LEFT JOIN gen_plant_master AS pm ON s.prinbr = pm.PRINBR AND s.division_id = pm.division_id LEFT JOIN gen_customers AS c ON p.customer_id = c.customer_id LEFT JOIN gen_division_master AS d ON p.division_id = d.division_id WHERE (p.record_deleted IN ('N', 'n') OR p.record_deleted IS NULL) ORDER BY p.pr_number",
+   "reference_sql": "SELECT DISTINCT pm.pr_number, sc.supplier_code, p.PRTTLS AS plant_name, c.customer_name, d.label AS division FROM pr_main AS pm LEFT JOIN qm_logic_records AS lr ON lr.logic_record_id = pm.logic_record_id LEFT JOIN gen_supplier_codes AS sc ON sc.supplier_code_id = lr.supplier_code_id LEFT JOIN gen_plant_master AS p ON p.PRINBR = sc.prinbr LEFT JOIN gen_customers AS c ON c.customer_id = pm.customer_id LEFT JOIN gen_division_master AS d ON d.division_id = pm.division_id WHERE pm.record_deleted = 'N' ORDER BY pm.pr_number",
+   "checks": {
+    "tables": [
+     "pr_main",
+     "qm_logic_records",
+     "gen_supplier_codes"
+    ],
+    "joins": [
+     [
+      "pr_main.logic_record_id",
+      "qm_logic_records.logic_record_id"
+     ]
+    ],
+    "not_joins": [
+     [
+      "pr_main.customer_id",
+      "gen_supplier_codes.customer_id"
+     ]
+    ]
+   },
+   "expect": "sql"
+  },
+  {
+   "id": "Q12",
+   "question": "Show produced quantity, rejected quantity and written concerns by supplier code and plant country for a selected date range.",
+   "verdict": "partial",
+   "expect": "ask",
+   "ask_for": [
+    "date range"
+   ],
+   "baseline_sql": "SELECT s.supplier_code, p.country_name, SUM(r.produced) AS produced, SUM(r.rejects) AS rejects, SUM(r.wc) AS wc FROM qm_official_received_qty AS r JOIN gen_supplier_codes AS s ON r.supplier_code_id = s.supplier_code_id JOIN gen_plant_master AS p ON s.prinbr = p.PRINBR GROUP BY s.supplier_code, p.country_name ORDER BY s.supplier_code, p.country_name",
+   "filled_question": "Show produced quantity, rejected quantity and written concerns by supplier code and plant country from 2018-01-01 to 2018-12-31.",
+   "reference_sql": "SELECT s.supplier_code, p.country_name, SUM(r.produced) AS produced, SUM(r.rejects) AS rejects, SUM(r.wc) AS wc FROM qm_official_received_qty AS r JOIN gen_supplier_codes AS s ON r.supplier_code_id = s.supplier_code_id JOIN gen_plant_master AS p ON s.prinbr = p.PRINBR WHERE r.report_date >= '2018-01-01' AND r.report_date < '2019-01-01' GROUP BY s.supplier_code, p.country_name ORDER BY s.supplier_code, p.country_name",
+   "checks": {
+    "tables": [
+     "qm_official_received_qty",
+     "gen_supplier_codes",
+     "gen_plant_master"
+    ],
+    "filters": [
+     [
+      "qm_official_received_qty",
+      "report_date"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "Q13",
+   "question": "Find the top 10 suppliers from a selected country by number of live QNs, and show their in-house and external defective quantities.",
+   "verdict": "wrong",
+   "expect": "ask",
+   "ask_for": [
+    "country",
+    "which one"
+   ],
+   "baseline_sql": "SELECT TOP 10 s.supplier_code, COUNT(l.qn_number) AS total_live_qns, SUM(ISNULL(sup.in_house_qty_defective, 0)) AS total_in_house_defective, SUM(ISNULL(sup.external_qty_defective, 0)) AS total_external_defective FROM gen_supplier_codes AS s JOIN sqts_main_lear AS l ON s.prinbr = l.PRINBR JOIN sqts_main_supplier AS sup ON l.qn_number = sup.qn_number WHERE (l.record_deleted IN ('N', 'n') OR l.record_deleted IS NULL) GROUP BY s.supplier_code ORDER BY total_live_qns DESC",
+   "filled_question": "Find the top 10 suppliers from India (supplier master) by number of live QNs, and show their in-house and external defective quantities.",
+   "reference_sql": "WITH qs AS (SELECT DISTINCT q.qn_number, sm.corp_id, sm.name FROM sqts_main_lear AS q JOIN gen_ship_point_master AS sp ON sp.ship_point_master_id = q.ship_point_master_id JOIN gen_supplier_master_to_ship_point_master AS l ON l.fob_id = sp.fob_id AND l.fob_seq = sp.fob_seq JOIN gen_supplier_master AS sm ON sm.corp_id = l.corp_id WHERE q.record_deleted = 'N' AND UPPER(LTRIM(RTRIM(sm.country))) = 'IND'), qty AS (SELECT qn_number, SUM(in_house_qty_defective) AS in_house, SUM(external_qty_defective) AS external_qty FROM sqts_main_supplier GROUP BY qn_number) SELECT TOP 10 qs.corp_id, qs.name, COUNT(*) AS live_qns, SUM(ISNULL(qty.in_house, 0)) AS in_house_defective, SUM(ISNULL(qty.external_qty, 0)) AS external_defective FROM qs LEFT JOIN qty ON qty.qn_number = qs.qn_number GROUP BY qs.corp_id, qs.name ORDER BY live_qns DESC",
+   "checks": {
+    "tables": [
+     "sqts_main_lear",
+     "gen_supplier_master",
+     "sqts_main_supplier"
+    ],
+    "joins": [
+     [
+      "sqts_main_lear.ship_point_master_id",
+      "gen_ship_point_master.ship_point_master_id"
+     ]
+    ],
+    "not_joins": [
+     [
+      "gen_supplier_codes.prinbr",
+      "sqts_main_lear.PRINBR"
+     ]
+    ],
+    "filters": [
+     [
+      "gen_supplier_master",
+      "country"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "Q14",
+   "question": "For suppliers from a selected country, show total QN scrap and reworked quantities, keeping different units of measure separate.",
+   "verdict": "wrong",
+   "expect": "ask",
+   "ask_for": [
+    "country",
+    "which one"
+   ],
+   "baseline_sql": "SELECT pm2.supplier_name, p.unit_of_measure, SUM(p.qty_scrap) AS total_scrap_quantity, SUM(p.qty_reworked) AS total_reworked_quantity FROM sqts_main_lear_parts AS p INNER JOIN sqts_main_lear AS q ON p.qn_number = q.qn_number AND (q.record_deleted IN ('N', 'n') OR q.record_deleted IS NULL) INNER JOIN gen_part_master AS pm ON p.part_master_id = pm.part_master_id INNER JOIN part_master_2013 AS pm2 ON pm.part_master_id = pm2.part_master_id GROUP BY pm2.supplier_name, p.unit_of_measure",
+   "filled_question": "For suppliers from India (supplier master), show total QN scrap and reworked quantities, keeping different units of measure separate.",
+   "reference_sql": "WITH qs AS (SELECT DISTINCT q.qn_number, sm.corp_id, sm.name FROM sqts_main_lear AS q JOIN gen_ship_point_master AS sp ON sp.ship_point_master_id = q.ship_point_master_id JOIN gen_supplier_master_to_ship_point_master AS l ON l.fob_id = sp.fob_id AND l.fob_seq = sp.fob_seq JOIN gen_supplier_master AS sm ON sm.corp_id = l.corp_id WHERE q.record_deleted = 'N' AND UPPER(LTRIM(RTRIM(sm.country))) = 'IND') SELECT qs.corp_id, qs.name, mp.unit_of_measure, SUM(mp.qty_scrap) AS scrap, SUM(mp.qty_reworked) AS reworked FROM qs JOIN sqts_main_lear_parts AS mp ON mp.qn_number = qs.qn_number GROUP BY qs.corp_id, qs.name, mp.unit_of_measure",
+   "checks": {
+    "tables": [
+     "sqts_main_lear_parts",
+     "gen_supplier_master"
+    ],
+    "not_tables": [
+     "part_master_2013"
+    ],
+    "filters": [
+     [
+      "gen_supplier_master",
+      "country"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "Q15",
+   "question": "Show monthly shipped quantity, rejected quantity and written concerns by customer for a selected year and data source.",
+   "verdict": "wrong",
+   "expect": "ask",
+   "ask_for": [
+    "year",
+    "data source"
+   ],
+   "baseline_sql": "SELECT c.customer_name, ct.report_month, SUM(ct.pcs_shipped) AS pcs_shipped, SUM(ct.pcs_reject) AS pcs_reject, COUNT(qm.qc_id) AS qc_id FROM CustomerTotals_New AS ct INNER JOIN gen_customers AS c ON ct.customer_id = c.customer_id LEFT JOIN qc_main AS qm ON c.customer_id = qm.customer_id AND FORMAT(qm.qc_date, 'MMMM') = ct.report_month AND CAST(YEAR(qm.qc_date) AS VARCHAR(4)) = ct.report_year GROUP BY c.customer_name, ct.report_month ORDER BY c.customer_name, ct.report_month",
+   "filled_question": "Show monthly shipped quantity, rejected quantity and written concerns by customer for 2018 and data source 'C'.",
+   "reference_sql": "SELECT c.customer_name, t.report_month, SUM(t.pcs_shipped) AS shipped, SUM(t.pcs_reject) AS rejected, SUM(t.wc) AS written_concerns FROM CustomerTotals_New AS t JOIN gen_customers AS c ON c.customer_id = t.customer_id WHERE t.report_year = '2018' AND t.data_source = 'C' GROUP BY c.customer_name, t.report_month ORDER BY c.customer_name, CHARINDEX(LEFT(t.report_month, 3), 'JanFebMarAprMayJunJulAugSepOctNovDec')",
+   "checks": {
+    "tables": [
+     "CustomerTotals_New",
+     "gen_customers"
+    ],
+    "not_tables": [
+     "qc_main"
+    ],
+    "filters": [
+     [
+      "CustomerTotals_New",
+      "report_year"
+     ],
+     [
+      "CustomerTotals_New",
+      "data_source"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "Q16",
+   "question": "For a QN, show its cost-recovery entries and recovery-part entries with currency names.",
+   "verdict": "partial",
+   "expect": "ask",
+   "ask_for": [
+    "QN"
+   ],
+   "baseline_sql": "SELECT sqts_cost_recovery_id, qn_number, rate_type_description, hours, noOfPeople, rate, price, currency_name, entry_type FROM (SELECT cr.sqts_cost_recovery_id, cr.qn_number, cr.rate_type_desc AS rate_type_description, cr.hours, cr.noOfPeople, cr.rate, cr.price, curr.currency_name, 'Cost Recovery' AS entry_type FROM sqts_cost_recovery AS cr LEFT JOIN sqts_currencies AS curr ON cr.currency = curr.currency_id WHERE cr.deleted <> 'Y' UNION ALL SELECT rp.sqts_recovery_part_id, rp.qn_number, rp.part_description, 0, 0, rp.cost, rp.cost, curr.currency_name, 'Recovery Part' AS entry_type FROM sqts_recovery_parts AS rp LEFT JOIN sqts_currencies AS curr ON rp.currency = curr.currency_id WHERE rp.deleted <> 'Y') AS combined_data ORDER BY qn_number, entry_type, sqts_cost_recovery_id",
+   "filled_question": "For QN 0092185, show its cost-recovery entries and recovery-part entries with currency names.",
+   "reference_sql": "SELECT 'Cost Recovery' AS entry_type, cr.sqts_cost_recovery_id AS entry_id, cr.rate_type_desc AS description, cr.hours, cr.noOfPeople, cr.rate, cr.price AS amount, CAST(NULL AS DECIMAL(18,4)) AS qty_scrap, CAST(NULL AS VARCHAR(20)) AS unit_of_measure, cur.currency_name FROM sqts_cost_recovery AS cr LEFT JOIN sqts_currencies AS cur ON cr.currency = cur.currency_id WHERE cr.deleted <> 'Y' AND cr.qn_number = '0092185' UNION ALL SELECT 'Recovery Part', rp.sqts_recovery_part_id, rp.part_description, NULL, NULL, NULL, rp.cost, rp.qty_scrap, rp.unit_of_measure, cur.currency_name FROM sqts_recovery_parts AS rp LEFT JOIN sqts_currencies AS cur ON rp.currency = cur.currency_id WHERE rp.deleted <> 'Y' AND rp.qn_number = '0092185'",
+   "checks": {
+    "tables": [
+     "sqts_cost_recovery",
+     "sqts_recovery_parts",
+     "sqts_currencies"
+    ],
+    "filters": [
+     [
+      "sqts_cost_recovery",
+      "qn_number"
+     ],
+     [
+      "sqts_recovery_parts",
+      "qn_number"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "Q17",
+   "question": "Find the top 10 suppliers from India by total production quantity supplied.",
+   "verdict": "wrong",
+   "expect": "ask",
+   "ask_for": [
+    "which one"
+   ],
+   "baseline_sql": "SELECT TOP 10 s.supplier_code AS supplier_name, SUM(r.produced) AS total_production_quantity FROM qm_official_received_qty AS r JOIN gen_supplier_codes AS s ON r.supplier_code_id = s.supplier_code_id JOIN gen_plant_master AS p ON s.prinbr = p.PRINBR WHERE UPPER(LTRIM(RTRIM(p.country_name))) = 'IND' GROUP BY s.supplier_code ORDER BY total_production_quantity DESC",
+   "filled_question": "Find the top 10 supplier codes for plants in India by total production quantity.",
+   "reference_sql": "SELECT TOP 10 s.supplier_code, SUM(r.produced) AS total_production_quantity FROM qm_official_received_qty AS r JOIN gen_supplier_codes AS s ON r.supplier_code_id = s.supplier_code_id JOIN gen_plant_master AS p ON s.prinbr = p.PRINBR WHERE UPPER(LTRIM(RTRIM(p.country_name))) = 'IND' GROUP BY s.supplier_code ORDER BY total_production_quantity DESC",
+   "checks": {
+    "tables": [
+     "qm_official_received_qty",
+     "gen_supplier_codes",
+     "gen_plant_master"
+    ],
+    "filters": [
+     [
+      "gen_plant_master",
+      "country_name"
+     ]
+    ]
+   }
+  }
+ ]
+}

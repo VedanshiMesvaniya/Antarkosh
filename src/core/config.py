@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,10 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 CONFIG_DIR = PROJECT_ROOT / "config"
 DATA_DIR = PROJECT_ROOT / "data"
+DATABASES_DIR = PROJECT_ROOT / "databases"
+SQLITE_DIR = DATA_DIR / "sqlite"
+
+from src.sql.registry import apply_to as _apply_db_config
 
 
 class FeaturesConfig(BaseModel):
@@ -69,21 +74,30 @@ class Settings(BaseSettings):
     # provider is preferred for every task, but the pipeline still falls back to
     # the rest of each task's chain when it's rate-limited or down. "auto"
     # disables the pin and uses the task-optimized routes as authored.
-    default_provider: str = "openrouter"
+    default_provider: str = "auto"  # "auto" = no pin: the order in config/providers.yaml decides (a concrete provider is pinned to the front of every task)
     # OpenRouter is an aggregator with no fixed per-task model, so a pin needs an
     # explicit model. Free-tier IDs are fine for the MVP/demo; swap for paid
     # production models via env without touching code.
-    openrouter_text_model: str = "meta-llama/llama-3.3-70b-instruct:free"
-    openrouter_vision_model: str = "meta-llama/llama-3.2-11b-vision-instruct:free"
+    # Free IDs rotate (the llama-3.3-70b and llama-3.2-11b-vision free variants were removed from OpenRouter and answer 404). Gemma 4
+    # 31B is free, multimodal (text + image) and served by Google; verified against OpenRouter's live list on 2026-11-05.
+    openrouter_text_model: str = "google/gemma-4-31b-it:free"
+    openrouter_vision_model: str = "google/gemma-4-31b-it:free"
 
-    # --- Live data / Text-to-SQL ---
-    # "sqlite" (default, uses the local live_data.db file) or "mysql".
+    # "sqlite" (default, uses the local live_data.db file), "mysql", "postgresql",
+    # "mssql" or "oracle". A connection saved from the admin UI is stored in
+    # config/db_connection.json (or $DB_CONFIG_FILE) and overrides these env/.env
+    # values — see db_config_file.py. If you set a non-default engine via env only,
+    # also set DB_PORT (the default below is MySQL's).
     db_engine: str = "sqlite"
     db_host: str = ""
     db_port: int = 3306
     db_name: str = ""
     db_readonly_user: str = ""
     db_readonly_password: str = ""
+    # ODBC driver name installed on the server (SQL Server only). Must match a
+    # driver registered with the OS's ODBC driver manager, e.g. "ODBC Driver 18
+    # for SQL Server" (Microsoft's official driver) — see src/core/db_settings.py.
+    db_odbc_driver: str = "ODBC Driver 18 for SQL Server"
 
     # --- Runtime paths ---
     upload_dir: Path = Field(default_factory=lambda: DATA_DIR / "uploads")
@@ -157,6 +171,12 @@ class Settings(BaseSettings):
     # defaults just cover the Vite dev server. A "*" wildcard is intentionally
     # NOT the default — see the CORS note in main.py.
     cors_allow_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # Accounts allowed to connect and sync their OWN databases, besides the main admin ("admin"),
+    # comma separated (e.g. ADMIN_USERS=vedanshi,pm). Read from .env or the process environment.
+    admin_users: str = ""
+    # When true, even the main admin gets no data access to a database another admin owns.
+    strict_db_ownership: bool = False
 
     model_config = {
         "env_file": str(PROJECT_ROOT / ".env"),
@@ -234,5 +254,28 @@ def load_provider_config() -> dict[str, Any]:
         return yaml.safe_load(f) or {}
 
 
+def _apply_ingestion_config_file(target: Settings) -> None:
+    """Load auto-ingestion settings from config/ingestion.json if present."""
+    path = CONFIG_DIR / "ingestion.json"
+    if not path.exists():
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        if isinstance(data, dict):
+            if "auto_ingest_on_startup" in data:
+                target.auto_ingest_on_startup = bool(data["auto_ingest_on_startup"])
+            if "auto_ingest_interval_seconds" in data:
+                target.auto_ingest_interval_seconds = int(data["auto_ingest_interval_seconds"])
+            logger.info("Ingestion settings loaded from %s", path)
+    except Exception as e:
+        logger.warning("Could not load ingestion config from %s: %s", path, e)
+
+
 # Module-level singleton — import this wherever config is needed.
 settings = Settings()
+
+# The admin-saved DB connection (if any) wins over env/.env, on every host.
+_apply_db_config(settings)
+
+# Ingestion settings from config/ingestion.json (if any) win over env/.env.
+_apply_ingestion_config_file(settings)

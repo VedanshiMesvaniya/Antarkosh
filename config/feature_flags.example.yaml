@@ -1,0 +1,236 @@
+# Feature flags for SQL Pipeline Optimization & Schema Intelligence
+# Copy this file to config/feature_flags.yaml for your local configuration.
+
+features:
+  delta_repair_enabled: true
+  token_budget_enabled: true
+  schema_compaction_enabled: true
+  sql_safety_enabled: true
+  zero_row_handling_enabled: true
+  fast_path_enabled: true
+  sql_micro_synthesis_enabled: false
+  provider_routing_v2_enabled: true
+  enable_branching_traces: true
+  guard_sql_safety_enforce: true
+  guard_sql_soft_delete_enforce: true
+  guard_sql_temporal_shadow: true
+  guard_sql_temporal_enforce: false
+  guard_schema_sufficiency_shadow: true
+  guard_schema_sufficiency_enforce: false
+  guard_rag_citation_shadow: true
+  guard_rag_citation_enforce: true
+  guard_decomposition_shadow: true
+  enable_fallback_on_guard_failure: true
+
+db_defaults:
+  auto_scaffold: true
+  auto_catalog: true
+  auto_sqlalchemy: true
+  auto_procedures: true
+  auto_sp_mining: true
+  auto_relationships: true
+  auto_relationships_apply: true
+  auto_table_profiles: true
+  auto_join_paths: true
+  auto_column_meaning: true
+  auto_prompt_shadow: true
+  auto_prompt_inject: true
+  auto_learning: true
+  auto_sync_orchestration: true
+  auto_prompt_hints_apply: false
+  auto_resync_apply: false
+  auto_stale_chunk_cleanup: false
+  auto_learning_apply: false
+  auto_retrieval_apply: false
+  auto_relationships_data_apply: false
+  auto_schema_contract_apply: false
+  auto_semantic_glossary_apply: false
+  auto_soft_delete_evidence_apply: false
+  auto_soft_delete_guard_apply: false
+  auto_country_guard_apply: false
+  auto_policy_glossary_apply: false
+  auto_clarify_apply: false
+
+db_features:
+  _example_db:
+    auto_scaffold: false
+    auto_catalog: false
+    auto_sqlalchemy: false
+    auto_procedures: false
+    auto_sp_mining: false
+    auto_relationships: false
+    auto_relationships_apply: false
+    auto_table_profiles: false
+    auto_join_paths: false
+    auto_column_meaning: false
+    auto_prompt_shadow: false
+    auto_prompt_inject: false
+    auto_learning: false
+    auto_sync_orchestration: false
+    auto_prompt_hints_apply: false
+    auto_resync_apply: false
+    auto_stale_chunk_cleanup: false
+    auto_learning_apply: false
+    auto_retrieval_apply: false
+    auto_relationships_data_apply: false
+    auto_schema_contract_apply: false
+    auto_semantic_glossary_apply: false
+    auto_soft_delete_evidence_apply: false
+    auto_soft_delete_guard_apply: false
+    auto_country_guard_apply: false
+    auto_policy_glossary_apply: false
+    auto_clarify_apply: false
+
+# =============================================================================
+# FEATURE DESCRIPTIONS & USAGE GUIDE
+# =============================================================================
+#
+# --- GLOBAL FEATURES (features:) ---
+#
+# delta_repair_enabled:
+#   On SQL error, generates an incremental repair diff instead of regenerating the entire query.
+# token_budget_enabled:
+#   Enforces prompt token limits, pruning lower-priority tables/columns when budget is exceeded.
+# schema_compaction_enabled:
+#   Strips noisy attributes and flattens column comments to minimize prompt token footprint.
+# sql_safety_enabled:
+#   Enforces AST checks to block destructive queries (DROP, DELETE, UPDATE, TRUNCATE) in read pipelines.
+# zero_row_handling_enabled:
+#   Diagnoses queries returning 0 rows and attempts filter relaxation or date range adjustments.
+# fast_path_enabled:
+#   Bypasses heavy multi-hop relationship resolution for simple single-table queries.
+# sql_micro_synthesis_enabled:
+#   Experimental fast micro-synthesis for trivial queries.
+# provider_routing_v2_enabled:
+#   Multi-provider routing with API key rotation, fallback models, and rate-limit mitigation.
+# enable_branching_traces:
+#   Emits detailed telemetry spans and execution traces for decision branching.
+# guard_sql_safety_enforce:
+#   Strictly blocks queries that fail AST safety verification.
+# guard_sql_soft_delete_enforce:
+#   Automatically injects filters to exclude soft-deleted records (e.g. is_deleted = 0).
+# guard_sql_temporal_shadow:
+#   Evaluates point-in-time vs current state queries in shadow mode (log only).
+# guard_sql_temporal_enforce:
+#   Strictly enforces temporal constraints and timestamps on queries.
+# guard_schema_sufficiency_shadow:
+#   Evaluates whether retrieved schema covers all needed tables/columns in shadow mode (log only).
+# guard_schema_sufficiency_enforce:
+#   Aborts/repairs query before execution if retrieved schema is insufficient.
+# guard_rag_citation_shadow:
+#   Evaluates RAG citation grounding in shadow mode (log only).
+# guard_rag_citation_enforce:
+#   Strictly enforces citation grounding before returning response.
+# guard_decomposition_shadow:
+#   Evaluates multi-part query splitting in shadow mode (log only).
+# enable_fallback_on_guard_failure:
+#   Falls back to standard execution if a guard encounters an unexpected exception.
+#
+# --- PER-DATABASE FEATURES (db_defaults: and db_features:) ---
+#
+# auto_scaffold:
+#   Phase 1: Bootstraps folder structure and initial connection configuration in databases/<db_id>/.
+# auto_catalog:
+#   Phase 2: Introspects live tables, columns, primary/foreign keys, types, and row counts.
+# auto_sqlalchemy:
+#   Phase 3: Generates SQLAlchemy declarative models and reflection code.
+# auto_procedures:
+#   Phase 4: Introspects stored procedures, functions, parameters, and return signatures.
+# auto_sp_mining:
+#   Phase 5: Mines stored procedure code to discover hidden table relationships.
+# auto_relationships:
+#   Phase 6: Infers cross-table relationships and foreign key links using column heuristics.
+# auto_relationships_apply:
+#   Phase 6: Applies inferred relationships directly into schema context for query generation.
+# auto_table_profiles:
+#   Phase 7: Profiles table distributions and identifies canonical master vs backup/copy tables.
+# auto_join_paths:
+#   Phase 8: Pre-computes graph join paths between related tables into join_paths.json.
+# auto_column_meaning:
+#   Phase 9: AI enrichment of business column descriptions and domain meanings.
+# auto_prompt_shadow:
+#   Phase 10: Logs relationship bridge injection decisions in telemetry (shadow mode).
+# auto_prompt_inject:
+#   Phase 10: Injects route bridges and join paths from join_paths.json into the query prompt.
+# auto_learning:
+#   Phase 10: Learns verified query patterns and stores golden few-shot examples.
+#   Phase 14: also records the evidence for learning real user phrasing (thumbs up/down on SQL answers) into
+#   databases/<db_id>/learned/. Recording alone never changes an answer.
+# auto_sync_orchestration:
+#   Phase 11: End-to-end sync orchestration with pre/post validation, drift check, and rollback.
+# auto_prompt_hints_apply:
+#   Phase 12: Injects canonical real table for copies and adds "Table notes" into prompt (starts false).
+# auto_resync_apply:
+#   Phase 13: Skips phases whose input tables/schema have not changed since last sync (starts false).
+# auto_stale_chunk_cleanup:
+#   Phase 13: Automatically deletes vector chunks for dropped/renamed tables (starts false).
+# auto_learning_apply:
+#   Phase 14: lets phrases that users confirmed repeatedly (e.g. "QN" -> quality_notification) appear as hints under "Column mapping" in
+#   the prompt. Curated and generated glossary entries always win; a learned phrase needs several distinct confirmed questions on more
+#   than one day and no real thumbs-down. Undo: set false, or `python scripts/ops/term_pairs.py revoke --db-id <id> "<phrase>"`. Starts false.
+# auto_retrieval_apply:
+#   Release 1 (metadata-driven SQL accuracy): schema retrieval searches with a few extra words for what a question's everyday word
+#   may stand for in this database ("item" -> product, material; from a small generic list and the database's glossary.json), and
+#   adds up to three tables that have a column whose name, comment or generated meaning uses words of the question that few other
+#   tables use. Question filler ("there", "did", "please") and generated sentences ("is there a dispute") are never indexed, and
+#   generated meanings of low confidence are left to semantic_review.json. With auto_schema_contract_apply also on or in shadow,
+#   the tables the question's own words point at (a word of a table name, a column name, a high or medium meaning) are scored and
+#   protected from pruning, and a country named in the question (config/iso_country_terms.json, local only) gets the shortest
+#   approved route to a table with a country, region, location or address column. Metadata only; the question and the prompt text
+#   are never changed and no data is read. Off: retrieval is exactly as before. Starts false.
+# auto_relationships_data_apply:
+#   Release 2 (metadata-driven SQL accuracy): needs auto_relationships. After Phase 6 proposes joins from names, keys and procedures,
+#   a SHORT list of the likely ones (the parent column is a key, the types fit, the pair is in the schema the prompts see) is checked
+#   against the connected database with four aggregate counts per pair: rows read, not null, distinct, distinct found in the parent.
+#   No value is selected, stored, logged or sent to a model. Data that supports a join is an extra witness that can lift a
+#   name-based edge past the publishing line (with auto_relationships_apply on); data that contradicts a soft edge keeps it in
+#   inferred_relationships.json only. Declared keys and procedure joins are never queried. Bounded per sync (pairs, queries, time,
+#   failures) and cached in schema/relationship_evidence.json by table structure. Off: Phase 6 never touches the data. Starts false.
+# auto_schema_contract_apply:
+#   Release 3 (metadata-driven SQL accuracy): needs the Phase 12 flags in apply mode (auto_prompt_inject), the global
+#   schema_compaction_enabled switch, and approved joins in relationships.json. Retrieval then (1) drops tables it chose by meaning
+#   that no approved join or route connects to the main tables (anchors, bridges, real-data tables and the question's top two vector
+#   matches are never dropped), (2) marks single-column unique keys "UQ", (3) adds one line naming groups of shown tables that no
+#   approved route connects, and the prompt states: use only listed tables, columns and approved joins; do not invent; if no approved
+#   route is present, do not guess. Metadata only; SQL validation after generation is unchanged. A database with no approved joins
+#   is left exactly as it was. With the Phase 12 flags on but this one off, it only logs what it would drop (schema_contract_shadow).
+#   Together with auto_retrieval_apply, a table the question names is never dropped, and when two or more such tables are joined by
+#   approved relationships only a few loosely related neighbours are kept beside the route between them. Starts false.
+# auto_semantic_glossary_apply:
+#   Release 4 (part): needs auto_column_meaning and auto_prompt_inject. The column meanings the sync already generated and checked are
+#   linked to the universal ERP glossary (config/universal_erp_glossary.json): concept_id, role (entity_name, identifier, amount, date,
+#   status, foreign_key), confidence, evidence and safe_for_prompt are added to the generated column_glossary.json entries, and
+#   semantics/semantic_review.json lists what is not certain (medium/low meanings, name-only readings, ambiguous aliases, stored codes
+#   without two independent signals). Only high-confidence mappings with evidence beyond the name reach a prompt. Metadata only.
+#   Off: the glossary and every prompt are exactly as before. Starts false.
+# auto_soft_delete_evidence_apply:
+#   Release 4 (evidence-based soft-delete protection), SHADOW stage. Needs auto_catalog. The sync asks the database, for each column that
+#   looks like a "deleted" marker (deleted_at, deleted_on, is_deleted, record_deleted, deleted, removed, rescinded ...), four or five
+#   aggregate counts over a bounded sample (rows, not NULL, distinct values, how many are spelled the usual 'Y'/'N', 1/0, TRUE/FALSE way).
+#   No value leaves the database. The result is classified per table (known active-row condition / no marker / uncertain possible marker) and
+#   written to semantics/soft_delete_evidence.json; at question time the guard only logs what it would have done
+#   (soft_delete_guard_shadow). Declared, curated and atlas soft-delete settings are never queried. No answer changes. Starts false.
+# auto_soft_delete_guard_apply:
+#   Release 4, ENFORCE stage (needs the flag above; turn it on one database at a time, after reading the shadow records). A column the counts
+#   verified becomes a soft-delete filter; a name+type guess the counts contradict is no longer enforced; a query on a table whose marker is
+#   only a possibility is refused with a plain message instead of risking deleted rows or dropping valid ones. Starts false.
+
+# auto_country_guard_apply:
+#   A country named in the question must be matched against a column that can hold a country (its name, meaning or a local policy row says
+#   so; free-text name/description/address columns are allowed). A query that compares the country with anything else (a plant number, a
+#   sales region) is rewritten once and, if still misplaced, not run: the user gets a plain "no verified join" message. It also adds one
+#   prompt line with the country columns shown and the spellings to match (name, ISO alpha-3 and alpha-2 from config/iso_country_codes.json),
+#   and routes a country question only to tables that hold a country. Off: the check only logs (country_guard_shadow). No data is read. Starts false.
+
+# auto_policy_glossary_apply:
+#   A term the policy script's policy_glossary confirms (CONFIRMED rows whose maps_to names real tables, for example "QN") brings those
+#   tables into schema retrieval first, instead of leaving the choice to similarity search alone. Whole words only (an optional plural s),
+#   at most three tables per question, never a term the policy calls ambiguous or one that names more than three tables. Needs a re-sync so
+#   column_hints.json has policy_glossary. Off: it only logs what it would add (policy_glossary_shadow); nothing changes. Starts false.
+
+# auto_clarify_apply:
+#   Ask instead of guessing, before any SQL is written. (1) A question with an explicit placeholder ("a selected country", "a selected date
+#   range", "for a QN") is answered with a request for the missing value. (2) A word the policy glossary calls ambiguous AND says when to ask
+#   about ("Ask which one is meant when a question mixes country with quantity") is asked about when the question uses the word on its own
+#   and mentions both things; the policy's own wording is used. Needs a re-sync so column_hints.json has policy_ambiguous_terms. Applies to
+#   questions answered from the database only. Off: it only logs what it would ask (clarify_shadow); nothing changes. Starts false.

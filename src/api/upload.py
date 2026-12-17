@@ -12,10 +12,10 @@ from typing import AsyncGenerator
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
-from src.api.auth import get_current_user_optional
+from src.api.auth import require_admin
 from src.core.config import settings
 from src.core.paths import safe_basename, unique_upload_dest
-from src.pipeline.ingestion import IngestionPipeline
+from src.rag.ingestion import IngestionPipeline
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -38,7 +38,7 @@ def _resolve_upload_path(filename: str | None) -> Path:
 @router.post("/upload")
 async def upload_document(
     file: UploadFile = File(...),
-    current_user: str = Depends(get_current_user_optional),
+    current_user: str = Depends(require_admin),
 ) -> dict:
     """Upload and ingest a single document into the RAG pipeline."""
     upload_path = _resolve_upload_path(file.filename)
@@ -65,7 +65,7 @@ async def upload_document(
 @router.post("/upload/batch")
 async def upload_documents_batch(
     files: list[UploadFile] = File(...),
-    current_user: str = Depends(get_current_user_optional),
+    current_user: str = Depends(require_admin),
 ) -> dict:
     """Upload and ingest multiple documents concurrently (max 3 at a time)."""
     if not files:
@@ -116,7 +116,7 @@ async def upload_documents_batch(
 @router.post("/upload/stream")
 async def upload_document_stream(
     file: UploadFile = File(...),
-    current_user: str = Depends(get_current_user_optional),
+    current_user: str = Depends(require_admin),
 ):
     """Upload a document and receive real-time ingestion progress via SSE."""
     upload_path = _resolve_upload_path(file.filename)
@@ -148,7 +148,9 @@ async def upload_document_stream(
 
 
 @router.post("/ingest/folder")
-async def scan_ingest_folder() -> dict:
+async def scan_ingest_folder(
+    current_user: str = Depends(require_admin),
+) -> dict:
     """Scan the watched drop-folder and ingest any new files.
 
     Content-addressed dedup makes this idempotent: files already ingested are
@@ -156,7 +158,7 @@ async def scan_ingest_folder() -> dict:
     short, ready-to-display status (covers the empty-folder and nothing-new
     cases) that the UI surfaces as a popup.
     """
-    from src.pipeline.folder_ingestion import scan_and_ingest
+    from src.rag.folder_ingestion import scan_and_ingest
 
     try:
         result = await scan_and_ingest()
@@ -170,7 +172,7 @@ async def scan_ingest_folder() -> dict:
 async def replace_document(
     old_document_id: str,
     file: UploadFile = File(...),
-    current_user: str = Depends(get_current_user_optional),
+    current_user: str = Depends(require_admin),
 ) -> dict:
     """Replace an existing document with a new file (safe atomic cutover).
 
@@ -205,14 +207,14 @@ async def replace_document(
 async def replace_document_stream(
     old_document_id: str,
     file: UploadFile = File(...),
-    current_user: str = Depends(get_current_user_optional),
+    current_user: str = Depends(require_admin),
 ):
     """Replace a document and receive real-time ingestion progress via SSE.
 
     Streams the same per-stage progress as ``/upload/stream``; the version
     cutover (old → new) happens once the new content is fully indexed.
     """
-    from src.core.ingestion_registry import IngestionRegistry
+    from src.rag.ingestion_registry import IngestionRegistry
 
     if IngestionRegistry().get_by_document_id(old_document_id) is None:
         raise HTTPException(status_code=404, detail="Document to replace not found")

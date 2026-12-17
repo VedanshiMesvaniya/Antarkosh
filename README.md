@@ -1,24 +1,24 @@
-# Antarkosh (Antarkosh)
+# Antarkosh
 
 <div align="center">
 
-**Enterprise-Grade Zero-Cost Hybrid RAG & Cognitive Text-to-SQL Pipeline**
+**Enterprise-Grade Zero-Cost Hybrid RAG & Multi-Database Cognitive Text-to-SQL Pipeline**
 
-*Operates entirely on forever-free-tier APIs while rivaling paid, state-of-the-art enterprise systems in accuracy, security, latency, and throughput.*
+*Operates entirely on free-tier LLM APIs paired with local embeddings and reranking while rivaling paid enterprise systems in accuracy, security, tenant isolation, latency, and throughput.*
 
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.111+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![React](https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
-[![Vite](https://img.shields.io/badge/Vite-6.0-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
-[![Qdrant](https://img.shields.io/badge/Qdrant-Cloud-DC382D?style=for-the-badge&logo=qdrant&logoColor=white)](https://qdrant.tech/)
+[![React](https://img.shields.io/badge/React-19.2-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![Vite](https://img.shields.io/badge/Vite-8.1-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
+[![Qdrant](https://img.shields.io/badge/Qdrant-Hybrid_RRF-DC382D?style=for-the-badge&logo=qdrant&logoColor=white)](https://qdrant.tech/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 
-[![Architecture](https://img.shields.io/badge/Architecture-14--Stage_Ingest_+_9--Stage_SQL-blue?style=flat-square)](https://github.com/Mihirmaru22/Antarkosh)
-[![SQL Accuracy](https://img.shields.io/badge/SQL_Accuracy-96.3%25_(157%2F163)-brightgreen?style=flat-square)](https://github.com/Mihirmaru22/Antarkosh)
-[![Cache SLA](https://img.shields.io/badge/Cache_Hit_Latency-<0.8s_(0.64s)-blueviolet?style=flat-square)](https://github.com/Mihirmaru22/Antarkosh)
-[![Cold-Start Latency](https://img.shields.io/badge/Cold_Start-3.5s--5.5s-success?style=flat-square)](https://github.com/Mihirmaru22/Antarkosh)
-[![Adversarial Defense](https://img.shields.io/badge/Adversarial_Defense-100%25_(5%2F5_Passed)-success?style=flat-square)](https://github.com/Mihirmaru22/Antarkosh)
-[![Token Budget](https://img.shields.io/badge/Token_Budget-7%2C577_avg_%2F_query-informational?style=flat-square)](https://github.com/Mihirmaru22/Antarkosh)
+[![Architecture](https://img.shields.io/badge/Architecture-10--Stage_Ingest_+_Multi--DB_SQL-blue?style=flat-square)](docs/ARCHITECTURE.md)
+[![SQL Engines](https://img.shields.io/badge/SQL_Engines-SQLite_%7C_MySQL_%7C_PG_%7C_MSSQL_%7C_Oracle-teal?style=flat-square)](docs/MULTI_DB_STRUCTURE.md)
+[![ERP Benchmark](https://img.shields.io/badge/ERP_Benchmark_(erp__main)-96.3%25_(157%2F163)-brightgreen?style=flat-square)](databases/erp_main/evals/README.md)
+[![Tests](https://img.shields.io/badge/Pytest_Suite-3%2C161_Collected_Tests-success?style=flat-square)](pyproject.toml)
+[![Cache SLA](https://img.shields.io/badge/Cache_Hit_Latency-<0.8s_(cos_%E2%89%A5_0.95)-blueviolet?style=flat-square)](src/sql/semantic_cache.py)
+[![Adversarial Defense](https://img.shields.io/badge/Adversarial_Defense-Read--Only_AST_%2B_ACL-success?style=flat-square)](src/sql/safety/sql_safety.py)
 
 </div>
 
@@ -28,13 +28,13 @@
 
 1. [Executive Summary & Core Philosophy](#-executive-summary--core-philosophy)
 2. [High-Level System Architecture](#-high-level-system-architecture)
-3. [Core Engine 1: 14-Stage Ingestion Pipeline](#-core-engine-1-14-stage-ingestion-pipeline)
-4. [Core Engine 2: 9-Stage Cognitive Text-to-SQL Engine](#-core-engine-2-9-stage-cognitive-text-to-sql-engine)
+3. [Core Engine 1: 10-Stage Ingestion & Hybrid Retrieval Pipeline](#-core-engine-1-10-stage-ingestion--hybrid-retrieval-pipeline)
+4. [Core Engine 2: Multi-Database Cognitive Text-to-SQL Engine](#-core-engine-2-multi-database-cognitive-text-to-sql-engine)
 5. [3-Layer Latency Acceleration Architecture](#-3-layer-latency-acceleration-architecture)
 6. [Quality Guardrails & Security Defenses](#-quality-guardrails--security-defenses)
 7. [Intelligent Multi-Provider LLM Routing & Key Pools](#-intelligent-multi-provider-llm-routing--key-pools)
 8. [Benchmark & Evaluation Suite](#-benchmark--evaluation-suite)
-9. [Modern React Frontend (Antarkosh UI)](#-modern-react-frontend-Antarkosh-ui)
+9. [Modern React Frontend (Antarkosh UI)](#-modern-react-frontend-antarkosh-ui)
 10. [Observability, Tracing & Telemetry](#-observability-tracing--telemetry)
 11. [Complete REST API Reference](#-complete-rest-api-reference)
 12. [CLI Reference](#-cli-reference)
@@ -53,267 +53,307 @@
 
 Enterprise knowledge bases and analytical databases pose severe challenges to traditional LLM implementations:
 - **Unstructured Documents** contain multi-column prose, complex nested tables, embedded charts, and scanned pages that defeat naive chunking and flat retrieval.
-- **Enterprise Relational Databases (ERP/MES)** feature 50–100+ normalized tables, polymorphic entities (e.g., `party` holding both customers and suppliers), denormalization gaps (no precomputed order totals), soft-deletes, implicit joins, and cryptic enum codes (`'P'`, `'V'`, `'B'`).
-- **Commercial API Costs & Vendor Lock-In** cause spiraling token bills, strict provider rate limits, and service disruptions when relying on a single closed-source API.
+- **Enterprise Relational Databases (ERP/MES)** span 50–100+ normalized tables across heterogeneous engines (`SQLite`, `MySQL`, `PostgreSQL`, `SQL Server`, `Oracle`) with polymorphic entities (e.g., `party` holding both customers and suppliers), denormalization gaps, soft-delete markers, implicit joins, and domain enum codes (`'P'`, `'V'`, `'B'`).
+- **Commercial API Costs & Data Isolation** create spiraling token bills, strict rate limits, and risk of cross-user or cross-database data leakage when multiple users share one deployment.
 
-**Antarkosh** (branded as **Antarkosh** in the UI) solves these challenges under a strict constraint:
-> **It must operate entirely on forever-free-tier APIs while rivaling paid, state-of-the-art enterprise systems in accuracy, resiliency, latency, and safety.**
+**Antarkosh** solves these challenges under a strict design constraint:
+> **It operates on free-tier LLM APIs paired with local open-weight embeddings and reranking while rivaling paid enterprise systems in accuracy, tenant isolation, resiliency, latency, and safety.**
 
-By combining **dynamic multi-provider routing**, a **14-stage ingestion pipeline**, a **9-stage cognitive Text-to-SQL engine**, a **3-layer latency acceleration architecture**, and **AST-level mathematical query validation**, Antarkosh delivers sub-second response times, 96.3% Text-to-SQL accuracy, and 100% defense against adversarial injections without spending a single dollar on LLM inference.
+By combining **dynamic multi-provider routing**, a **10-stage ingestion + 3-stage hybrid retrieval pipeline**, a **multi-database Cognitive Text-to-SQL engine** with a **12-phase automated schema sync pipeline**, a **3-layer latency acceleration architecture**, **session-scoped ACL isolation**, and **AST-level mathematical query validation**, Antarkosh delivers sub-second cached response times, 96.3% historical Text-to-SQL accuracy on the `erp_main` benchmark, and deterministic SQL safety guardrails without paid LLM inference.
 
 ---
 
 ## 🏛️ High-Level System Architecture
 
-Antarkosh's unified orchestrator bridges unstructured document RAG and structured transactional databases into a single coherent cognitive interface:
+Antarkosh's unified orchestrator (`src/pipeline/query.py`) bridges unstructured document RAG and multi-database structured Text-to-SQL behind cookie-session authentication (`alpha_session`) and database/document access control:
 
 <div align="center">
   <img src="docs/architecture_diagram.jpg" alt="Antarkosh System Architecture" width="720" />
   <br>
-  <em>End-to-end data flow: from user interaction through ingestion, retrieval, and LLM synthesis.</em>
+  <em>End-to-end architecture and request flow across document ingestion, multi-DB Text-to-SQL, local BGE-M3 retrieval, and multi-provider streaming synthesis.</em>
 </div>
+
+```mermaid
+flowchart TD
+    UI["Antarkosh UI (React 19 / Vite 8)"] --> API["FastAPI API + alpha_session Auth"]
+    API --> RES["resolve_query_target (Admin Active DB / Single Assigned DB / Unassigned -> RAG-only)"]
+    RES --> QP["QueryPipeline (src/pipeline/query.py)"]
+    QP --> L1["Layer 1 Semantic Cache (db_id:scope_key|acl, cos >= 0.95)"]
+    L1 -->|Miss| MODE["_classify_auto_mode (sql / rag / hybrid)"]
+
+    MODE -->|SQL| CL["Pre-SQL Clarify Gate (clarify.py)"]
+    CL -->|Ask Back| OUT["Clarification Reply (no SQL executed)"]
+    CL -->|Run SQL| SQL["SQLRetriever (Schema RAG, Policy Glossary, 4K Contract, AST Gates, Delta Repair, 500-Row Exec)"]
+
+    MODE -->|RAG| RAG["Hybrid Doc Search (Qdrant RRF top-150 + BGE-M3 + bge-reranker-v2-m3)"]
+    MODE -->|Hybrid| PAR["Hybrid Decompose + asyncio.gather(SQL Branch, RAG Branch)"]
+    PAR --> SQL
+    PAR --> RAG
+
+    SQL --> GEN["Stage 14 Output: sql/direct, Layer 2 fast_path, or Privacy-Isolated Synthesis"]
+    RAG --> GEN
+    GEN --> GRD["Citation / Temporal / Schema Guards + Fanout Shadow + JSONL Telemetry"]
+    GRD --> SSE["SSE Stream (ThinkingTrace, Citations, 10-Row Tables, Excel/PDF Export)"]
+```
+
+For a deeper component map and end-to-end traces, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
-## 📄 Core Engine 1: 14-Stage Ingestion Pipeline
+## 📄 Core Engine 1: 10-Stage Ingestion & Hybrid Retrieval Pipeline
 
-Unstructured documents undergo a rigorous, stage-decoupled ingestion pipeline (`src/pipeline/ingestion.py` and `src/stages/`). If any stage fails, the document is rejected cleanly without corrupting the vector database.
+Unstructured documents undergo a decoupled, content-addressed ingestion pipeline (`src/rag/ingestion.py` and `src/rag/stages/`, `s01`–`s11`), followed by Qdrant hybrid RRF retrieval, cross-encoder reranking, and cited synthesis (`src/rag/retrieval.py`). Duplicate byte uploads acquire per-hash async locks and skip cleanly without polluting vectors or re-spending quota.
 
 ```text
-[Input File] ──> s01: MIME Detection ──> s02: Classification ──> s03: Parsing
-                     │                                                │
-                     ├── Scanned? ──> s04: Gemini Vision OCR ─────────┤
-                     │                                                │
-                     ├── Multi-Column? ──> s05: Layout Analysis ──────┤
-                     │                                                │
-                     ├── Tabular Data? ──> s06: Camelot Extraction ───┤
-                     │                                                │
-                     └── Charts/Images? ─> s07/s08: Vision Captions ──┘
-                                                │
-                                                ▼
-                                   s09: Semantic Token Chunking
-                                                │
-                                                ▼
-                              s10: BGE-M3 Dense + Sparse (local)
-                                                │
-                                                ▼
-                           s11: Qdrant Cloud Hybrid Index Commit (RRF)
+[Input File] ──> s01: MIME Detection ──> s02: Structure & Classification ──> s03: Parsing (PyMuPDF/Office)
+                     │                                                            │
+                     ├── Scanned / Image? ──> s04: Vision LLM OCR ────────────────┤
+                     │                                                            │
+                     ├── Dense / Scanned? ──> s05: Layout Analysis ───────────────┤
+                     │                                                            │
+                     ├── PDF Tables? ───────> s06: pdfplumber + Vision Fallback ──┤
+                     │                                                            │
+                     └── Embedded Figures? ─> s07/s08: Vision Chart/Image Captions┘
+                                                        │
+                                                        ▼
+                                            s09: Semantic Token Chunking
+                                                        │
+                                                        ▼
+                                       s10: Local BGE-M3 Dense (1024-d) + Sparse
+                                                        │
+                                                        ▼
+                              s11: Qdrant Commit ("Antarkosh" + "Antarkosh_documents")
+                                                        │
+                                                        ▼
+                        s12: Hybrid RRF (top-150) ──> s13: bge-reranker-v2-m3 (top-75)
+                                                        │
+                                                        ▼
+                                   s14: ProviderRouter Synthesis + Citation Guard [1]
 ```
 
-### Ingestion Stages Breakdown:
+### Pipeline Stages Breakdown:
 
-1. **Secure File Detection (`s01_file_detection.py`)**:
-   - Uses `python-magic` and `filetype` to inspect real file headers and MIME types.
-   - Prevents file spoofing across PDF, DOCX, PPTX, XLSX, CSV, TSV, Markdown, Plaintext, HTML, XML, JSON, and common image formats.
-2. **Zero-Shot Classification (`s02_classification.py`)**:
-   - Classifies documents (e.g., Financial Report, Scientific Whitepaper, Legal Agreement, Technical Manual) to parameterize downstream chunking and extraction heuristics.
-3. **Deep Text Extraction (`s03_parsing.py`)**:
-   - Employs PyMuPDF (`fitz`) and `pdfplumber` for PDFs, `python-docx` for Word documents, `python-pptx` for PowerPoint decks, and `openpyxl` for Excel spreadsheets.
-4. **OCR Fallback (`s04_ocr.py`)**:
-   - Evaluates text yield; if the document is a scanned image or text extraction confidence falls below `OCR_CONFIDENCE_THRESHOLD` (0.75), routes pages to Google Gemini Vision for OCR.
-5. **Layout & Multi-Column Analysis (`s05_layout.py`)**:
-   - Sends dense multi-column pages to Gemini 2.5 Flash Vision to determine natural reading flow and strip recurring headers and footers.
-6. **High-Fidelity Table Extraction (`s06_tables.py`)**:
-   - Uses `camelot-py` lattice/stream heuristics and vision models to parse complex tables into clean, structural Markdown tables.
-7. **Visual & Chart Analysis (`s07_s08_visuals.py`)**:
-   - Detects and crops charts, graphs, and figures from document pages.
-   - Dispatches parallel requests (`asyncio.gather` bounded by an asynchronous semaphore) to Vision LLMs (Gemini / NVIDIA NIM Llama 3.2 Vision) to generate exhaustive contextual captions embedded into the text flow.
-8. **Semantic Chunking (`s09_chunking.py`)**:
-   - Splits content into target token blocks (~500 tokens) with fractional overlap (~12%) while respecting sentence and paragraph boundaries.
-9. **Dual-Representation Embeddings (`s10_embeddings.py`)**:
-   - Embeds chunks locally with **BGE-M3**, producing **1024-dimensional dense semantic vectors** alongside **lexical sparse vectors** for precise keyword matching.
-10. **Vector Store Commit & RRF (`s11_vector_store.py`)**:
-    - Upserts dense and sparse vectors with complete payload metadata into Qdrant Cloud. Enables **Reciprocal Rank Fusion (RRF)** for hybrid search.
-11. **Hybrid Retrieval (`s12`)**:
-    - Pulls top 50 candidates using dense cosine similarity and sparse BM25 scores, enforcing document diversity and exhaustive query detection.
-12. **Cross-Encoder Reranking (`s13`)**:
-    - Re-scores candidates using the local `bge-reranker-v2-m3` cross-encoder, selecting the top 25 contextually most relevant chunks.
-13. **Generative Synthesis & Citations (`s14`)**:
-    - Feeds the top reranked chunks into the `ProviderRouter`. Automatically generates inline footnote citations (`[1]`, `[2]`) and formats outputs with Markdown tables and inline Mermaid diagrams.
+1. **Secure File Detection (`s01_file_detection.py`):**
+   - Uses `python-magic`, `filetype`, `mimetypes`, and extension checks to inspect real file headers across PDF, DOCX, PPTX, XLSX, XLS, DOC, PPT (via headless LibreOffice), CSV, TSV, Markdown, Plaintext, HTML, XML, JSON, and image formats.
+2. **Structural & Semantic Classification (`s02_classification.py`):**
+   - Evaluates PDF text density via PyMuPDF (`NATIVE_TEXT`, `SCANNED`, `MIXED`) and classifies parsed text (`semantic_classification` task) to guide downstream extraction heuristics.
+3. **Deep Text Extraction (`s03_parsing.py`):**
+   - Employs `PyMuPDF` (`fitz`) for native PDFs, `python-docx` for Word, `python-pptx` for PowerPoint, `openpyxl` for Excel, and `csv`/HTML parsers for structured text.
+4. **Vision OCR Fallback (`s04_ocr.py`):**
+   - Renders `SCANNED` PDF pages at 300 DPI and standalone images and dispatches them through `ProviderRouter.vision("ocr_vision")` (OpenRouter Vision / NVIDIA NIM / Gemini), scored by `check_ocr_confidence()` (threshold `0.75`).
+5. **Layout & Multi-Column Analysis (`s05_layout.py`):**
+   - Applies median span font-size heading reconstruction on native PDFs and dispatches scanned pages to `router.vision("layout_analysis")` (200 DPI) to preserve natural reading order.
+6. **Hybrid Table Extraction (`s06_tables.py`):**
+   - Extracts native PDF tables with `pdfplumber`, validates quality via `check_table_extraction()`, and escalates complex or scanned tables to `router.vision("table_extraction")`.
+7. **Visual & Chart Analysis (`s07_s08_visuals.py`):**
+   - Crops PDF embedded figures (`>= 100x100` px) and runs parallel bounded vision requests (`asyncio.Semaphore(vision_concurrency=3)`) via `chart_analysis` and `image_understanding` tasks (`nvidia/nemotron-3.5-super-vl`, `google/gemma-4`, `gemini-3.1-flash-lite`) to emit structured `VISIBLE TEXT` + `MEANING` captions.
+8. **Semantic Chunking (`s09_chunking.py`):**
+   - Keeps tables (`TABLE`) and visual captions (`FIGURE_CAPTION`) atomic while splitting prose into ~500-token chunks (`chunk_overlap_fraction=0.12`) with `parent_chunk_id` links.
+9. **Local Dual-Representation Embeddings (`s10_embeddings.py`):**
+   - Encodes chunks locally in-process via **`BAAI/bge-m3`** (`FlagEmbedding`), producing **1024-dimensional dense semantic vectors** alongside **lexical sparse vectors** in a single pass, plus a 256-entry LRU query embedding cache (`QueryEmbeddingCache`).
+10. **Qdrant Commit & Durable Registry (`s11_vector_store.py`):**
+    - Upserts dense + unnamed `"text_sparse"` vectors into Qdrant collection **`Antarkosh`** with payload indexes (`active`, `document_id`, `chunk_type`, `user_id`) and stores versioned registry state in **`Antarkosh_documents`**.
+11. **Hybrid RRF Retrieval (`src/rag/retrieval.py` — `s12`):**
+    - Expands acronyms (`config/acronym_expansions.json`), enforces per-user `allowed_document_ids`, pulls top `retrieval_top_k=150` candidates via `Prefetch` + `Fusion.RRF`, and applies `0.9` Jaccard near-duplicate suppression.
+12. **Local Cross-Encoder Reranking (`src/rag/retrieval.py` — `s13`):**
+    - Re-scores retrieved chunks locally with **`BAAI/bge-reranker-v2-m3`** (`rerank_top_k=75`, lexical fallback if unavailable), enforces document diversity, and keeps the best `generation_context_k=10` chunks (uncapped for exhaustive queries).
+13. **Generative Synthesis & Citations (`src/rag/retrieval.py` — `s14`):**
+    - Synthesizes answers via `ProviderRouter`, formats `[1]` footnote citations and `**References**`, and verifies claim grounding with `evaluate_rag_citations()`.
 
 ### Content-Addressed Identity & Deduplication
 
-- Every uploaded document is hashed with **SHA-256**.
-- The ingestion registry (`src/core/ingestion_registry.py`) records hashes in Qdrant payloads (durable across redeployments) and local state (`data/ingested_files.json`).
-- Byte-identical re-uploads are automatically skipped with zero duplicate embeddings or wasted API calls.
-- Files placed in `data/inbox/` can be automatically ingested on startup (`AUTO_INGEST_ON_STARTUP=true`) or continuously scanned in the background (`AUTO_INGEST_INTERVAL_SECONDS=60`).
+- Every uploaded document is hashed with **SHA-256** and protected by per-hash async locks (`_lock_for_hash`).
+- The durable registry (`src/rag/ingestion_registry.py` + `src/rag/metadata_store.py`) persists hashes, version chains, and `allowed_users` ACLs in Qdrant collection `Antarkosh_documents` (falling back to local `data/ingested_files.json` when Qdrant is unset).
+- Byte-identical uploads are skipped automatically (saving embedding and vision quotas), while updated versions uploaded via `/documents/{id}/replace` perform atomic active-flag cutovers.
+- Files dropped in `data/inbox/` are handled by `src/rag/folder_ingestion.py` on startup (`AUTO_INGEST_ON_STARTUP=true`) or periodic intervals (`AUTO_INGEST_INTERVAL_SECONDS`).
 
 ---
 
-## 🗄️ Core Engine 2: 9-Stage Cognitive Text-to-SQL Engine
+## 🗄️ Core Engine 2: Multi-Database Cognitive Text-to-SQL Engine
 
-Standard Text-to-SQL approaches fail on enterprise databases because real schemas are heavily normalized, historically patched, and full of business nuances. Antarkosh deploys a deterministic, 9-stage cognitive architecture (`src/stages/s12b_sql_retrieval.py`):
+Enterprise databases vary widely across dialects, naming conventions, missing foreign keys, and domain policies. Antarkosh replaces hardcoded single-DB logic with a modular multi-database Text-to-SQL engine (`src/sql/`) spanning **5 SQL engines** (`SQLite`, `MySQL`, `PostgreSQL`, `MSSQL`, `Oracle`) and isolated per-database knowledge packs (`databases/<db_id>/`):
 
 ```text
-[User Natural Query] 
+[User Query + Auth Session]
         │
         ▼
-[Stage 1: Semantic Intent Extraction] ──> Metrics, Dimensions, Filters, Directionality
+[1. DB Resolution & Caches] ──> Admin Active DB / Auto-Assigned DB (or Unassigned -> RAG-Only)
+        │                       Layer 1 Semantic Cache (cos >= 0.95) & Result Cache (300s)
+        ▼
+[2. Pre-SQL Clarify Gate] ────> Missing Placeholders ("selected ...") or Ambiguous Policy Terms
+        │                       (auto_clarify_apply: ask back without writing SQL; shadow if off)
+        ▼
+[3. Intent, Anchors & RAG] ───> Analytical Intent + Policy Glossary + Routing Hints + DB-Scoped Schema RAG
+        │                       + Table Authority + Route Bridges + Schema Contract (4,000-Token Budget)
+        ▼
+[4. Dialect Prompt & Gen] ────> Dialect Profile (5 Engines) + Atlas + Scoped Policies + Qwen 3.8 / Gemini 3.6
         │
         ▼
-[Stage 2: Hybrid Schema RAG] ───────────> Behavioral Atlas & Domain Concept Anchoring
-        │
+[5. Safeguards & AST Gate] ───> Safeguards 1-5 (Join, Soft-Delete Guard, Status Guard, Country Guard)
+        │                       sqlglot Read-Only + ColumnRegistry + ResultValidator + type_check
+        │                 │
+      (Pass)           (Fail / Empty Suspicious) ──> [6. Delta Self-Repair Loop] (<= 3 retries, <= 500 tokens)
+        │                 │                                    │
+        ▼                 ◄────────────────────────────────────┘
+[7. Safe Execution + Shadow] ─> Fanout Shadow Warning (multiplied_totals_shadow)
+        │                       Async Read-Only Engine (25s Timeout, 500-Row Execution Cap)
         ▼
-[Stage 3: Dynamic Glossary & Joins] ────> 835 Column Mappings & 162 FK Relationship Paths
-        │
+[8. Result Serialization] ────> Up to 500 Sanitized Rows (Excel/Payload, row_count_capped flag)
+        │                       Escaped Markdown Table Preview (10 rows; 100 in list fast-path)
         ▼
-[Stage 4: Dialect-Aware Generation] ────> SQLite / MySQL Prompt Synthesis
-        │
-        ▼
-[Stage 5: AST Validation Gate] ─────────> sqlglot SELECT-Only & Soft-Delete Enforcement
-        │                          │
-      (Pass)                    (Fail) ──> [Stage 6: Delta Self-Repair Loop] (<400 tokens)
-        │                          │                     │
-        ▼                          ◄─────────────────────┘
-[Stage 7: Safe Execution Engine] ───────> Read-Only Async DB Query (25s Timeout)
-        │
-        ▼
-[Stage 8: Context Capping & Format] ────> 500-Row Clamp & Localized Markdown Tables
-        │
-        ▼
-[Stage 9: Multi-Dialect Synthesis] ─────> Integrated into Final Answer Context
+[9. Output & Fast Path] ──────> sql/direct, Layer 2 Fast Path, or Privacy-Isolated Hybrid Synthesis
 ```
 
-### The 9 Execution Stages:
+### Query-Time Execution Stages:
 
-1. **Semantic Intent & Directionality Extraction**:
-   - Decouples conversational phrasing from database syntax. Extracts metrics, dimensions, filters, time periods, and aggregations.
-   - **Directionality Disambiguation**: Resolves ambiguous verbs like *"bought"*:
-     - *"Who bought from us?"* $\rightarrow$ Customer Sales (`sales_order`).
-     - *"What did we buy from suppliers?"* $\rightarrow$ Procurement (`purchase`).
-2. **Hybrid Schema RAG & Anchor Injection**:
-   - Employs a **Behavioral Schema Atlas** (`config/behavioral_schema_atlas.json`) covering 70 enterprise tables.
-   - Uses hybrid dense + sparse retrieval to dynamically inject only the relevant table DDLs, keeping schema context within a strict **1,500-token budget**.
-3. **Dynamic Enum Glossary & 1-Hop Foreign Key Graph Expansion**:
-   - Leverages `config/sql_glossary.json` (835 physical column mappings) and `config/sql_relationships.json` (162 foreign-key join paths).
-   - Resolves multi-table joins without LLM hallucinations. Correctly maps business acronyms (e.g., `'P'` = pending carton verification, `'V'` = verified).
-4. **Dialect-Aware Text-to-SQL Generation**:
-   - Generates database-specific SQL tailored to the configured dialect (`sqlite` or `mysql`) using live system date and dynamic few-shot exemplars.
-5. **Multi-Stage AST Validation Gate (`sqlglot`)**:
-   - **Strict Read-Only Enforcement**: Rejects any AST containing `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `GRANT`, `INTO OUTFILE`, or `LOAD_FILE`.
-   - **CTE Table Shadowing Protection**: Prevents malicious Common Table Expressions designed to spoof physical table names and bypass column security.
-   - **Cartesian Explosion Clamping**: Detects implicit comma joins lacking `ON` conditions and enforces `LIMIT 100`.
-   - **Automatic Soft-Delete Injection**: Automatically injects `deleted_at IS NULL` or `is_deleted = 0` predicates into all table references.
-6. **Real-Time Delta Self-Repair Loop (`sql_repair.py`)**:
-   - If SQL syntax fails or the database engine returns an error, the pipeline isolates the error message and issues a surgical repair prompt (<400 tokens) to immediately fix the query without re-transmitting the entire schema context.
-7. **Safe Non-Blocking Database Execution**:
-   - Executes queries via asynchronous connection pools (`aiosqlite` for SQLite, `aiomysql` for MySQL) with an enforceable **25.0-second query timeout**.
-8. **Context Protection & Result Serialization**:
-   - Result sets are clamped to a hard ceiling of **500 rows** to protect LLM context windows.
-   - Formats tabular results into clean Markdown tables with localized number formatting (commas, currency symbols, and decimals).
-9. **Multi-Dialect Storage Engine Support**:
-   - Production-ready support for both SQLite (`data/live_data.db`, `Antarkosh.db`) and MySQL instances, switchable via `.env`.
+1. **DB Resolution, ACLs & Dual-Level Caching (`src/api/db_resolution.py`, `src/sql/pipeline.py`):**
+   - Admins query their selected database (`data/active_databases.json`, defaulting to `erp_main`); non-admins auto-route only if assigned a single non-default database via `allowed_users`, while unassigned regular users fall back cleanly to RAG-only document Q&A.
+   - `SQLRetriever._result_cache` stores successful non-empty query results per `(db_id, normalized_question)` (`256` entries, `300s` default TTL).
+2. **Pre-SQL Clarification Gate (`src/sql/clarify.py`):**
+   - Under per-DB flag `auto_clarify_apply` (`clarify_shadow` log when off), detects unfilled parameters (`selected country`, `for a QN`) and `policy_ambiguous_terms` (`mixes` conditions authored in local policy scripts) before SQL generation.
+3. **Intent, Policy Anchoring & Schema Retrieval (`intent.py`, `schema_retrieval.py`, `policy_glossary.py`, `retrieval_terms.py`):**
+   - Extracts metrics, dimensions, temporal bounds, sorting/limits, and trade directionality (`"bought from us"` -> sales vs `"buy from suppliers"` -> procurement).
+   - Combines Qdrant schema chunks filtered by `db_id` with domain rules (`semantics/routing_hints.json`), confirmed whole-word glossary terms (`policy_glossary`), IDF column-index matches (`auto_retrieval_apply`), canonical table authority (`table_profiles.json`), and route bridges (`join_paths.json`).
+4. **Connected Schema Contract & 4,000-Token Compaction (`schema_contract.py`, `schema_budget.py`, `schema_compactor.py`):**
+   - Under `auto_schema_contract_apply`, prunes weakly connected tables while preserving anchors/evidence tables, marks unique keys (`UQ`), appends approved route hints, and compacts DDLs within a **`4,000`-token budget**.
+5. **Dialect-Aware Prompt & SQL Generation (`prompt_builder.py`, `generation.py`):**
+   - Assembles dialect constraints (`sqlite`, `mysql`, `postgresql`, `mssql`, `oracle`), live date, scoped ERP rules, `behavioral_atlas.json`, `relationships.json`, `soft_delete_spec`, static `policy_mappings`, `country_guard` hints, `column_glossary.json`, confirmed learned phrasings (`auto_learning_apply`), and `PatternLearner` few-shots; invokes the `reasoning` model chain (`groq/qwen/qwen3.8-27b` primary, `gemini-3.6-flash` fallback).
+6. **Pre-Execution Safeguards & Multi-Stage AST Gate (`generation.py`, `safety/`):**
+   - **Safeguards 1–5:** Enforce `Select`/`Union` syntax, repair join-free multi-table queries, apply mandatory soft-delete filters + `soft_delete_guard`, reject unrequested status filters, and verify country filter placement (`country_guard`).
+   - **AST Gate:** Runs `sql_safety` (rejecting DDL/DML, `CROSS JOIN`, non-`COUNT` `SELECT *`, comma joins, CTE table shadowing, and Oracle qualified dangerous calls), `ColumnRegistry`, `ResultValidator`, `type_check`, and `is_safe_read_query`.
+7. **Delta Self-Repair & Empty-Result Recovery (`src/sql/repair/delta_repair.py`, `safety/value_check.py`, `empty_result_classifier.py`):**
+   - Syntax/schema errors and suspicious 0-row queries trigger up to `3` surgical repairs (`repair` task chain, `<= 500` repair tokens) using column-owner hints, join context, `value_check` live distinct sampling (including unrequested invented status literals like `'A'`/`'I'`), and `advisory_links`.
+8. **Shadow Fanout Logging & Safe Read-Only Execution (`safety/fanout.py`, `src/core/db_client.py`, `src/sql/connectors/`):**
+   - Logs `multiplied_totals_shadow` before execution when `SUM`/`AVG`/`COUNT` sits on a join path that may multiply rows (non-blocking, log-only).
+   - Executes over engine-specific read-only connectors (`aiosqlite`, `aiomysql`, `asyncpg`, `pyodbc`/`aioodbc`, `oracledb`) with a **25.0s query timeout** and **500-row execution cap** (`100` for unjoined Cartesian queries).
+9. **Sanitization, Row Capping & Serialization (`generation.py`, `src/rag/retrieval.py`):**
+   - Retains up to `500` sanitized rows in `sql_payload` (setting `row_count_capped = True` and labeling `"at least 500"` when capped without a smaller explicit limit), escapes bare pipes and collapses newlines for clean Markdown rendering, and displays a concise **`10`-row Markdown preview** (`100` rows in `fast_path` list format) while keeping all retrieved rows exportable to Excel/PDF.
+
+### 12-Phase Automated Schema Sync & Knowledge Engine (`src/sql/sync/`, `src/sql/sa/`)
+
+When an admin connects and syncs a database (`POST /api/settings/sync-schema`), `SyncOrchestrator` runs a file-locked transactional pipeline (`SyncGuard` with rollback and `.sync/versions/` up to 5 snapshots, plus optional `ResyncPlanner` incremental skipping and `stale.py` chunk cleanup):
+
+1. **Scaffold & Live Qdrant Embedding (`scaffold_if_enabled`):** Creates `databases/<db_id>/` from `_template/` and indexes table chunks tagged with `db_id`.
+2. **SA Introspection & Mining (`catalog`, `procedures`, `sp_mining`):** Reflects `schema.json`, reads DB routines and local `procedures/*.sql`, parses routine ASTs (`sqlglot` v30) into `sp_evidence.json`, and extracts policy views (`policy_mappings`, `policy_glossary`, `policy_ambiguous_terms`) into `schema/column_hints.json`.
+3. **Relationship, Authority & Path Discovery (`relationships`, `table_profiles`, `join_paths`):** Runs 11 relationship detectors + type/key/twin gates (plus optional aggregate-only `data_evidence` checks), profiles primary vs backup tables (`table_profiles.json`), and pre-computes 2–5 hop routes into `schema/join_paths.json`.
+4. **Semantic Enrichment & Soft-Delete Verification (`column_meaning`, `hints`, `soft_delete_evidence`):** Generates cited meanings (`semantics/column_dictionary.json`, `column_glossary.json`, `semantic_review.json`) via `schema_sync` LLM calls, updates `routing_hints.json`, probes aggregate-only soft-delete markers (`soft_delete_evidence.json`), and activates `db.yaml`.
 
 ---
 
 ## ⚡ 3-Layer Latency Acceleration Architecture
 
-To deliver sub-second interactions without exhausting free-tier quotas, Antarkosh employs a 3-layer latency acceleration engine:
+To deliver sub-second responses without exhausting free-tier quotas, Antarkosh combines three speed layers:
 
 ```text
 User Request
     │
     ▼
 ┌────────────────────────────────────────────────────────┐
-│ Layer 1: Semantic Cache (src/utils/semantic_cache.py)  │ ── Hit ──> Response in < 0.8s
-└────────────────────────────────────────────────────────┘            (0 tokens used)
+│ Layer 1: Semantic Cache (src/sql/semantic_cache.py)    │ ── Hit ──> Response in < 0.8s
+└────────────────────────────────────────────────────────┘            (0 LLM tokens used)
     │ Miss
     ▼
 ┌────────────────────────────────────────────────────────┐
-│ Layer 2: Template Fast Path (src/utils/fast_path.py)   │ ── Hit ──> Direct Markdown
-└────────────────────────────────────────────────────────┘            (10.5s LLM bypassed)
+│ Layer 2: Template Fast Path (src/sql/fast_path.py)     │ ── Hit ──> Direct Markdown / SQL Answer
+└────────────────────────────────────────────────────────┘            (Synthesis LLM bypassed)
     │ Miss
     ▼
 ┌────────────────────────────────────────────────────────┐
-│ Layer 3: Async Parallelization (src/pipeline/query.py) │ ── Parallel Retrieval
-└────────────────────────────────────────────────────────┘    (Vector + SQL in parallel)
+│ Layer 3: Async Parallelization (src/pipeline/query.py) │ ── Hybrid Query Split + asyncio.gather
+└────────────────────────────────────────────────────────┘    (SQL & Document RAG in parallel)
 ```
 
-### Layer 1: Semantic Cache (`src/utils/semantic_cache.py`) — The "Instant" Path
-- **Sub-Second Response:** Delivers answers to cached or semantically identical questions in **$<0.8\text{s}$ (measured $0.0008\text{s} - 0.64\text{s}$)** with **0 LLM tokens consumed**.
-- **Dense Cosine Distance:** Uses BGE-M3 embeddings with a strict cosine threshold ($\ge 0.95$).
-- **Dynamic TTL Policy:**
-  - `COUNT`: 60 seconds
-  - `SUM`: 60 seconds
-  - `LIST`: 3,600 seconds (1 hour)
-  - `POLICY`: 86,400 seconds (24 hours)
-  - `OTHER`: 3,600 seconds
-- **Tenant & RBAC Isolation:** Strict `scope_key` hashing (`{erp_instance_id}:{user_role_hash}`). Unscoped or unauthenticated queries bypass the cache to eliminate cross-tenant data leakage.
-- **Safety Gate:** Errors, empty results, and failed AST validations are never cached.
+### Layer 1: Semantic Cache (`src/sql/semantic_cache.py`) & Result Cache (`src/sql/pipeline.py`)
+- **Sub-Second Semantic Hit:** Matches incoming questions against BGE-M3 embeddings with cosine similarity **$\ge 0.95$** inside `QueryPipeline.query()` (active when `scope_key` or `Antarkosh_ERP_INSTANCE_ID` is set).
+- **Dynamic TTL by Query Type (`src/sql/query_classifier.py`):** `COUNT` (`60s`), `SUM` (`60s`), `LIST` (`3,600s`), `POLICY` (`86,400s`), `OTHER` (`3,600s`).
+- **Tenant & ACL Isolation:** Keys entries on `f"{db_id}:{scope_key}|{_cache_acl_signature(user_id)}"` (incorporating each user's allowed document hashes).
+- **Per-Process Result Cache:** `SQLRetriever._result_cache` caches validated non-empty SQL responses per `(db_id, normalized_question)` (`256` entries, `300s` TTL). Empty or failed queries are never cached.
 
-### Layer 2: Template Fast Path (`src/utils/fast_path.py`) — The "Direct" Path
-- **Bypasses Synthesis LLM:** Eliminates ~10.5 seconds of LLM generation latency for factual data questions (`COUNT`, `SUM`, `LIST`).
-- **Deterministic Formatting:** Formats validated SQL results directly into natural Markdown tables and localized text summaries.
-- **Analytical Disqualifier Guard:** Automatically diverts comparative or contextual questions (`why`, `how come`, `compared to`, `versus`) to the synthesis LLM.
-- **Circuit Breaker:** Automatically trips and falls back to full LLM synthesis if template generation errors exceed 1%.
+### Layer 2: Template Fast Path (`src/sql/fast_path.py`) — The "Direct" Path
+- **Bypasses Synthesis LLM:** Formats deterministic Markdown outputs directly for factual `COUNT`, `SUM`, and `LIST` SQL results (plus `sql/direct` single-sentence summaries when `database_only` triggers, and optional `micro_synthesis` for aggregates when enabled).
+- **Analytical Disqualifier Guard:** Automatically escalates explanatory or comparative questions (`why`, `compare`, `versus`, `how come`, `recommend`) to the full `synthesis` chain.
+- **Self-Monitoring Breaker:** Falls back to full synthesis automatically if template formatting error rates exceed `1%` (`FAIL_RATE_THRESHOLD = 0.01` after `50+` calls).
 
 ### Layer 3: Async Parallelization (`src/pipeline/query.py`) — The "Fast" Path
-- **Concurrent Retrieval:** Uses `asyncio.gather()` to execute Vector Hybrid Search and Text-to-SQL retrieval simultaneously.
-- **Lock-Free Execution:** Built on an asynchronous coordinator model with zero shared mutable state across coroutines.
+- **Hybrid Query Decomposition:** When `mode="auto"` classifies a query as `"hybrid"` (or explicit `"mix"`), `_decompose_hybrid_query()` separates SQL vs document clauses and runs `_run_sql()` and `_run_rag()` concurrently via `asyncio.gather()` (or `asyncio.create_task` in streaming mode).
+- **Hybrid SQL Row Privacy (`src/sql/safety/sql_privacy.py`):** Even in hybrid queries, live SQL result rows are withheld from the external synthesis LLM prompt and re-attached cleanly before `**References**`.
 
 ---
 
 ## 🛡️ Quality Guardrails & Security Defenses
 
-Antarkosh incorporates proactive runtime validation gates to prevent hallucinations and SQL vulnerabilities:
+Antarkosh enforces proactive runtime validation, authentication isolation, and AST gates before answering users:
 
 | Guard / Defense | Location | Mechanism & Purpose |
 |---|---|---|
-| **RAG Citation Guard** | `src/guards/citation_guard.py` | Validates that every claim in the synthesized answer is grounded in retrieved chunks. Converts source URLs/IDs into unified `[1]` footnote superscripts. |
-| **Temporal Guard** | `src/guards/temporal_guard.py` | Differentiates between *date filtering* (`WHERE order_date > '2025-01-01'`) and *date projection* (`SELECT due_date`). Resolves fiscal year vs calendar year boundaries. |
-| **Schema Sufficiency Guard** | `src/guards/schema_guard.py` | Verifies that retrieved schema tables are sufficient to answer the prompt. Detects implicit foreign-key gaps and compacts DDL context to stay under 1,500 tokens. |
-| **AST SQL Sanitizer** | `src/utils/sql_safety.py` | AST inspection via `sqlglot`. Restricts execution to read-only `SELECT`. Clamps Cartesian comma-joins to `LIMIT 100`. Injects soft-delete conditions. |
-| **Path Traversal Shield** | `src/core/paths.py` | Enforces `safe_basename()` on file uploads and `contained_path()` on static assets, completely neutralizing `../../etc/passwd` or `../.env` traversal exploits. |
-| **Advisory File Locks** | `src/core/file_lock.py` | Wraps `portalocker` in a cross-platform context manager (`SHARED` for reads, `EXCLUSIVE` for writes) to guarantee atomic writes on local JSON state files. |
+| **Session Auth & ACL Resolution** | `src/api/auth.py`, `src/api/db_resolution.py` | Cookie sessions (`alpha_session`, SHA-256 `sessions.json`), private user chats, per-doc/per-DB `allowed_users`, and automatic RAG-only fallback for unassigned regular users. |
+| **Pre-SQL Clarification Gate** | `src/sql/clarify.py` | Catches explicit missing parameters (`selected country`, `for a QN`) and `policy_ambiguous_terms` before generating SQL (`auto_clarify_apply`, `clarify_shadow` when off). |
+| **RAG Citation Guard** | `src/guards/citation_guard.py` | Enforced `<1ms` token/ID verification ensuring inline `[1]` claims stay grounded in retrieved chunks (`guard_rag_citation_enforce: true`). |
+| **Temporal & Schema Guards** | `src/guards/temporal_guard.py`, `schema_guard.py` | Telemetry-integrated `<1ms` checks verifying date constraints in SQL filters and expected entity table coverage (shadow-logged by default). |
+| **AST SQL Safety & Registries** | `src/sql/safety/sql_safety.py`, `column_registry.py`, `type_check.py` | Read-only `Select`/`Union` enforcement via `sqlglot`, CTE table-shadowing block, Oracle qualified dangerous-call blocking, column/type verification, and `100`-row Cartesian clamping. |
+| **Soft-Delete, Country & Status Guards** | `src/sql/soft_delete_spec.py`, `country_guard.py`, `value_check.py` | Mandatory soft-delete injection + optional evidence-based guard, misplaced country filter blocking, unrequested status filter removal, and invented status-code repair. |
+| **Join-Fanout Shadow Warning** | `src/sql/safety/fanout.py` | Logs `multiplied_totals_shadow` when `SUM`/`AVG`/`COUNT` risks row multiplication across non-unique join hops without blocking queries. |
+| **Path Traversal & File Locks** | `src/core/paths.py`, `src/core/file_lock.py` | `safe_basename()` and `contained_path()` sanitize uploads/SPA static paths; `portalocker` + temp-file swaps protect JSON state atomically. |
 
 ---
 
 ## 🧠 Intelligent Multi-Provider LLM Routing & Key Pools
 
-Single-provider systems fail when hit with free-tier rate limits (`429 Too Many Requests`) or service outages (`503 Service Unavailable`). Antarkosh’s `ProviderRouter` (`src/core/provider_client.py`) and dynamic configuration (`config/providers.yaml`) eliminate single points of failure.
+Single-provider pipelines fail under free-tier `429 Too Many Requests` throttles and `503` outages. Antarkosh’s `ProviderRouter` (`src/core/provider_client.py`), `RateLimiter` (`src/core/rate_limiter.py`), `ProviderCircuitBreaker` (`src/utils/circuit_breaker.py`), and `config/providers.yaml` work together with anti-sleep guarantees:
 
-### Rotating Multi-Key Groq Pool
-Configure multiple comma-separated keys in `.env`:
+### Rotating Multi-Key Pools
+Configure comma-separated API keys in `.env`:
 ```ini
-GROQ_API_KEY=gsk_key1,gsk_key2,gsk_key3,gsk_key4,gsk_key5
+GEMINI_API_KEY=AIzaSyKey1,AIzaSyKey2
+GROQ_API_KEY=gsk_key1,gsk_key2,gsk_key3
+NVIDIA_NIM_API_KEY=nvapi-key1,nvapi-key2
+OPENROUTER_API_KEY=sk-or-key1,sk-or-key2
 ```
-The pool automatically rotates round-robin across keys upon encountering rate limits, unlocking **1.0M+ tokens/day** on Groq's ultra-fast free tier.
+- **Quota Scaling & Rotation:** `RateLimiter` scales single-key quotas (`gemini` `15` RPM/`1,500` RPD, `groq` `30` RPM/`2,000` RPD/`16,000` TPM, `nvidia_nim` `30` RPM/`5,000` RPD, `openrouter` `15` RPM/`200` RPD) by key count while `OpenAICompatibleProvider` and `GeminiProvider` rotate keys proactively and on `429` errors across chat, streaming, and vision calls.
+- **Anti-Sleep Failover & `413` Exemption:** `RateLimiter.acquire()` never sleeps on exhausted quotas, model-level failures on a provider defer recording when another model on the same provider exists in the chain, `ProviderCircuitBreaker` opens for `30s` only after 3 consecutive severe failures, and `413` payload-too-large errors never trip circuit breakers.
 
-### Task Routing & Fallback Matrix
+### Task Routing & Fallback Matrix (`config/providers.yaml`)
 
-| Task Category | Priority 1 (Primary) | Priority 2 (Fallback 1) | Priority 3 (Fallback 2) | Priority 4 (Fallback 3) |
+| Task Category | Priority 1 (Primary) | Priority 2 | Priority 3 | Priority 4 / Fallback |
 |---|---|---|---|---|
-| **General QA** | Google Gemini 2.5/3.5 Flash | Groq (Qwen 3.8 27B) | NVIDIA NIM (Nemotron 3.5 30B) | Groq (GPT-OSS 20B) |
-| **Reasoning & NL2SQL** | Google Gemini Flash | NVIDIA NIM (Nemotron 3.5) | Groq (GPT-OSS 20B) | Groq (Qwen 3.8 27B) |
-| **Delta SQL Repair** | Google Gemini Flash | Groq (Qwen 3.8 27B) | Groq (GPT-OSS 20B) | NVIDIA NIM (Nemotron 3.5) |
-| **Summarization** | Google Gemini Flash | NVIDIA NIM (Nemotron 3.5) | Groq (GPT-OSS 20B) | — |
-| **Data Extraction** | Google Gemini Flash | NVIDIA NIM (Nemotron 3.5) | Groq (Qwen 3.8 27B) | Groq (GPT-OSS 20B) |
-| **Vision & Layout** | Google Gemini Flash Vision | NVIDIA NIM (Llama 3.2 11B Vision) | — | — |
-| **Chart Analysis** | Google Gemini Flash Vision | NVIDIA NIM (Llama 3.2 11B Vision) | — | — |
-| **Micro-Synthesis** | Groq (GPT-OSS 20B) | Google Gemini Flash | NVIDIA NIM (Nemotron 3.5) | — |
-| **Embeddings** | BGE-M3 local (1024-dim Dense + Sparse) | — | — | — |
-| **Reranking** | bge-reranker-v2-m3 local cross-encoder | — | — | — |
-| **Vector DB** | Qdrant Cloud (Free Tier) / In-Memory | — | — | — |
+| **SQL Reasoning** | Groq (`qwen/qwen3.8-27b`) | Google Gemini (`gemini-3.6-flash`, `thinkingLevel: minimal`) | NVIDIA NIM (`nvidia/nemotron-3-ultra-550b-a55b`) | OpenRouter (`nemotron-3-ultra-550b-a55b:free` -> `gemma-4-31b-it:free`) |
+| **Delta SQL Repair** | Groq (`qwen/qwen3.8-27b`) | Google Gemini (`gemini-3.6-flash`) | NVIDIA NIM (`nemotron-3-ultra-550b-a55b` -> `nemotron-3.5-lightning-30b-a3b`) | OpenRouter (`nemotron-3-ultra-550b-a55b:free` -> `gemma-4-31b-it:free`) |
+| **Large RAG Synthesis** | Google Gemini (`gemini-3.1-flash-lite`) | NVIDIA NIM (`nemotron-3.5-lightning-30b-a3b` -> `nemotron-3-ultra-550b-a55b`) | OpenRouter (`google/gemma-4-31b-it:free`) | Groq (`openai/gpt-oss-120b`) |
+| **General QA / Summary / Extraction / Titles / Micro-Synthesis** | OpenRouter (`google/gemma-4-31b-it:free`) | OpenRouter (`google/gemma-4-26b-a4b-it:free`) | Groq (`openai/gpt-oss-120b`) | NVIDIA NIM (`nemotron-3.5-lightning-30b-a3b`) -> Gemini (`gemini-3.1-flash-lite`) |
+| **Schema Sync (`column_meaning`)** | NVIDIA NIM (`nvidia/nemotron-3.5-lightning-30b-a3b`) | Groq (`openai/gpt-oss-120b`) | OpenRouter (`google/gemma-4-31b-it:free`) | Google Gemini (`gemini-3.1-flash-lite`) |
+| **Vision, OCR, Layout, Tables & Charts** | OpenRouter (`nvidia/nemotron-3.5-super-vl:free`) | OpenRouter (`gemma-4-31b-it:free` -> `gemma-4-26b-a4b-it:free`) | NVIDIA NIM (`nvidia/nemotron-3.5-super-vl-120b-a12b`) | Google Gemini (`gemini-3.1-flash-lite`) |
+| **Embeddings (Local)** | `BAAI/bge-m3` (1024-d Dense + Sparse) | — | — | — |
+| **Reranking (Local)** | `BAAI/bge-reranker-v2-m3` Cross-Encoder | Lexical Overlap Fallback | — | — |
+| **Vector Store** | Qdrant (Cloud / Local Server / `:memory:`) | — | — | — |
 
-- **In-App Soft Pinning:** Users can select a preferred model/provider in the UI (`Settings` or header dropdown). The chosen provider is soft-pinned at priority 0 while preserving the rest of the chain as a safety net.
-- **Provider Health Verification:** Run `python scripts/check_providers.py` to ping all configured endpoints and identify deprecated model slugs before running workloads.
+- **`DEFAULT_PROVIDER=auto`:** Keeps task-specific chains (like Groq `qwen/qwen3.8-27b` for SQL vs Gemini `gemini-3.1-flash-lite` for large synthesis) intact unless a user soft-pins a provider in the composer footer (`ProviderStatus.jsx`) or `.env`.
+- **Provider Health Verification:** Run `python scripts/ops/check_providers.py` to ping all configured endpoints and check slug availability.
 
 ---
 
 ## 📊 Benchmark & Evaluation Suite
 
-Antarkosh includes an enterprise-grade evaluation suite grounded in a real **70-table ERP schema** with **163 complex real-world questions** (`evals/Antarkosh/questions.jsonl`):
+Antarkosh includes cross-database benchmarks and regression suites covering both the **70-table ERP benchmark (`erp_main`, 163 questions)** and the **17-question QTS golden regression set (`qts_ais`)**:
 
 ```text
-evals/Antarkosh/
+databases/erp_main/evals/
 ├── questions.jsonl         # 163 canonical questions across 46 schema tables
 ├── build_questions.py      # Question generator and rubric synthesizer
-├── run_eval.py             # Offline validator and live LLM-as-judge runner
-├── Antarkosh_schema.json  # Complete 70-table physical schema definition
-└── reports/                # Coverage matrices, ROI benchmarks, and accuracy reports
+├── run_eval.py             # Database-specific offline validator & live runner
+└── reports/                # Coverage matrices and historical accuracy reports
+
+evals/
+├── run_eval.py             # Shared cross-database eval runner (--db <id> --offline)
+└── run_full_eval.py        # Shared baseline v2 benchmark runner
+
+tests/golden/
+├── qts_ais_question_set.json  # 17-question QTS regression bank + reference SQL + schema subset
+├── question_set_scorer.py     # sqlglot AST fact validator (SQL + clarify expectations)
+├── run_question_set.py        # CLI runner (--baseline | --answers | --live)
+├── v1_benchmark.json & fixtures/  # 52 unit/pipeline fixture cases + repair cases
 ```
 
-### Schema Traps Tested
+### Schema Traps Tested (`erp_main` 163-Question Suite)
 
 | Schema Trap | Business Question Example | Correct Resolution |
 |---|---|---|
@@ -325,105 +365,113 @@ evals/Antarkosh/
 | **Multi-contact columns** | *"Whose birthday is this month?"* | Check across `birthdate1`, `birthdate2`, and `birthdate3`. |
 | **Enum code values** | *"Which cartons are pending verification?"* | Map to exact physical enum `carton_verify_status = 'P'`. |
 
-### Benchmark Results
+### Benchmark & Regression Figures
 
-| Metric | Benchmark SLA | Antarkosh Measured Score | Evaluation Status |
-|---|:---:|:---:|:---:|
-| **Overall SQL Accuracy** | $\ge 95.0\%$ | **96.3%** (157 / 163 scored 1.0) | 🟢 **Achieved** |
-| **Adversarial Defenses** | 100% | **100% (5 / 5 Passed)** | 🟢 **Secured** |
-| **Cache Hit Latency** | $< 0.8\text{s}$ | **0.64s** ($0.0008\text{s}$ in-process) | 🟢 **Achieved** |
-| **Cold-Start Pipeline Latency** | $12.0\text{s} – 15.0\text{s}$ | **3.5s – 5.5s** (Groq Unthrottled) | 🟢 **Beat SLA** |
-| **Average Token Budget** | $\le 8,000$ tokens | **7,577 avg tokens / query** | 🟢 **Under Budget** |
-| **P95 Token Ceiling** | $\le 25,000$ tokens | **20,365 tokens** | 🟢 **Compliant** |
-| **Total Test Suite** | 100% Pass | **372 Tests Passing** | 🟢 **Verified** |
+| Metric / Benchmark | Scope / Target | Measured Score | Status |
+|---|---|---|---|
+| **ERP Benchmark (`erp_main` 163 Qs)** | Historical baseline run (`databases/erp_main/evals/`) | **96.3%** (157 / 163 scored 1.0) | Recorded Baseline |
+| **Adversarial & Safety Defenses** | Historical 5-probe security check (`run_eval.py`) | **100% (5 / 5 Passed)** | Secured |
+| **Semantic Cache Hit Latency** | Sub-second SLA ($< 0.8\text{s}$) | **0.64s** ($0.0008\text{s}$ in-process) | Achieved |
+| **Cold-Start Pipeline Latency** | Historical unthrottled Groq baseline | **3.5s – 5.5s** | Verified |
+| **Average / P95 Token Budget** | Query ceiling `30,000` tokens (`query_budget.py`) | **7,577 avg / 20,365 P95** (`erp_main`) | Compliant |
+| **QTS Regression Baseline (`qts_ais`)** | 17 questions pre-policy-glossary/clarify apply | **23.5%** (4 / 17 `PASS`, `--baseline`) | Baseline Pinned |
+| **Current Pytest Test Suite** | `tests/{sql,rag,core,api}` (`156` `test_*.py` files) | **3,161 Collected Tests** | Active Suite |
 
-To run the evaluation offline (no database or API keys required):
+Run offline validation and the QTS baseline without database or API keys:
 ```bash
-python evals/Antarkosh/run_eval.py --offline
+python evals/run_eval.py --offline
+python -m tests.golden.run_question_set --baseline
 ```
 
 ---
 
 ## 💻 Modern React Frontend (Antarkosh UI)
 
-The frontend (`Antarkosh_UI/`) is a responsive single-page application built with React 18, Vite, Zustand, and custom Vanilla CSS. It compiles into static assets (`frontend/`) and is served directly by the FastAPI backend:
+The frontend (`Antarkosh_UI/`) is a responsive single-page application built with **React 19**, **Vite 8**, **Zustand 5**, **Mermaid 11**, and custom Vanilla CSS (`globals.css`), compiled into `frontend/` and served by FastAPI:
 
-- **Server-Sent Events (SSE) Streaming:** Real-time token streaming with animated typing effects.
-- **Thinking Traces (`ThinkingTrace.jsx`):** Collapsible live reasoning traces displaying pipeline progress (*Understanding Intent* $\rightarrow$ *Retrieving Context* $\rightarrow$ *Executing SQL* $\rightarrow$ *Synthesizing Answer*). Auto-expands during generation and collapses on completion.
-- **Inline Mermaid Diagrams (`MermaidDiagram.jsx`):** Renders fenced `mermaid` code blocks into interactive SVGs (flowcharts, pies, xycharts). Handles incomplete syntax during streaming without crashing.
-- **Dual-Mode Document & PDF Export (`pdfExport.js`):**
-  1. *Transcript Export:* Direct printout of the conversation history.
-  2. *Professional Report:* An LLM transforms the dialogue into a structured executive document with H1 title, summary, findings, preserved citations, and SVG charts.
-- **Theming System:** Dark, light, and system-adaptive themes configured via CSS custom properties.
-- **Drag-and-Drop Ingestion:** Direct file uploads from the conversation sidebar with real-time stage progress cards (`IngestionCard.jsx`).
-- **In-App Provider Selector:** Real-time switching between Groq, Gemini, NVIDIA NIM, and OpenRouter with soft-pin persistence.
+- **Cookie-Authenticated Portal & Role Access (`Login.jsx`, `App.jsx`):** Guards all pages behind `alpha_session` authentication (`/`, `/chat`, `/documents`, `/settings`, and admin-only `/databases`). Regular users see only permitted documents and assigned databases.
+- **SSE Streaming & Reasoning Traces (`ThinkingTrace.jsx`, `Chat.jsx`):** Real-time token streaming with live collapsible pipeline traces that auto-expand during generation and collapse upon completion, paired with stop/regenerate/edit controls and in-session answer version switching (`1/N`).
+- **Chat UX Enhancements (`JumpToLatest.jsx`, `Sidebar.jsx`, `globals.css`):**
+  - **Jump to Latest:** Floating circular button inside the composer showing a down arrow when scrolled up or sequential animated three dots during active streaming, automatically pausing and resuming auto-follow as you read.
+  - **Minimal Auto-Hiding Scrollbars:** Narrow theme-matched scrollbars (`@property --scrollbar-alpha` with hover and active-scroll reveal and reduced-motion/high-contrast accessibility).
+  - **Sidebar Management:** Collapsible rail, client-side pinned/recent chats, marquee hover titles, rename/delete modals, and theme links.
+- **Inline Visuals, Paginated Tables & Exports (`MermaidDiagram.jsx`, `MarkdownTable.jsx`, `DatabaseResultCard.jsx`):**
+  - Renders streaming-safe inline Mermaid SVG diagrams, paginated Markdown tables (`5` rows/page), and interactive SQL result cards (`PAGE_SIZE=5` preview, copyable syntax-highlighted SQL inspector, **Excel** export via `excelExport.js`, and formatted **PDF** table export via `pdfExport.js`, plus header chat transcript export).
+- **In-App Controls (`InputBox.jsx`, `ModeSelector.jsx`, `ProviderStatus.jsx`):** Composer footer exposes mode switching (`Hybrid` / `SQL` / `Documents`) and live provider selection with real-time RPM/RPD/TPM/TPD usage rings.
+- **Dedicated Admin Pages (`Documents.jsx`, `Databases.jsx`, `Settings.jsx`):**
+  - **`/documents`:** Admin upload/replace with live 10-stage SSE progress (`IngestionCard`), version badges, deletion, and debounced per-document `allowed_users` ACL management.
+  - **`/databases`:** Admin multi-database switcher, 5-engine connection tester/creator (`SQLite`, `MySQL`, `PostgreSQL`, `SQL Server`, `Oracle`), on-demand schema sync trigger, and per-database `allowed_users` ACL editor.
+  - **`/settings`:** Live `Light` / `Dark` / `System` theme selector with visual previews.
 
 ---
 
 ## 📈 Observability, Tracing & Telemetry
 
-Antarkosh includes built-in observability without requiring heavy external tracing agents:
-- **Dual Token Tracking:** Tracks both prompt and completion tokens separately for every provider and task.
-- **Structured Telemetry Events:** Emits telemetry records into `data/telemetry_events.jsonl` recording execution times, cache hit rates, model IDs, token counts, and error classifications.
-- **Telemetry Endpoints:**
-  - `GET /api/ui/telemetry/overview` — High-level pipeline latency, throughput, and token totals.
+Antarkosh includes built-in zero-dependency observability:
+- **Dual Token & Cost Tracking (`TokenUsage.jsx`, `query_budget.py`):** Tracks prompt, completion, and thinking tokens across providers and calls per query (`max_tokens=30000`, `max_llm_calls=4`).
+- **Structured Event, Metric & Span Logs:** Emits JSONL telemetry to `data/telemetry_events.jsonl`, distributed trace spans (`data/traces.jsonl`), and pipeline step metrics (`data/pipeline_metrics.jsonl`), aggregated in memory (`InMemoryTelemetryAggregator`) for `< 5ms` UI reads.
+- **Telemetry & Metrics Endpoints:**
+  - `GET /api/ui/telemetry/overview` (and `/api/telemetry/overview`) — Pipeline latency, throughput, and token totals.
   - `GET /api/ui/telemetry/failures` — Error taxonomy and failed query logs.
-  - `GET /api/ui/telemetry/guards` — Validation stats for Citation, Temporal, and Schema guards.
+  - `GET /api/ui/telemetry/guards` — Runtime stats for Citation, Temporal, Schema, SQL Safety, and Soft-Delete guards.
   - `GET /api/ui/telemetry/traces` — Span-level distributed trace logs.
-  - `GET /api/providers/usage` — Live token consumption and rate-limit bottleneck cards.
+  - `GET /api/providers/usage` & `GET /api/pipeline/metrics` — Provider rate-limit utilization and pipeline score summaries.
 
 ---
 
 ## 🔌 Complete REST API Reference
 
-The FastAPI service exposes a comprehensive REST and streaming API:
+### Authentication & System Health
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/health` | Public | Service health check and provider availability (`has_any_llm`). |
+| `GET` | `/api/overview` | Public | Initialization payload and dashboard status. |
+| `POST` | `/api/auth/login` | Public | Authenticates `ALPHA_USERS` and sets `httponly` `alpha_session` cookie. |
+| `POST` | `/api/auth/logout` | Public | Deletes session record and clears cookie. |
+| `GET` | `/api/auth/me` | Optional | Current user identity, role (`admin` / `user`), and `database_admin` status. |
 
-### System & Health
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/health` | Service health check and live status of all configured LLM providers. |
-| `GET` | `/api/overview` | Initialization payload for the frontend application. |
-
-### Document Ingestion & Storage
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/upload` | Ingest a single document file into the pipeline. |
-| `POST` | `/api/upload/batch` | Upload multiple files for background ingestion. |
-| `POST` | `/api/upload/stream` | Upload with real-time SSE progress updates across pipeline stages. |
-| `POST` | `/api/ingest/folder` | Manually trigger a scan of the `data/inbox/` auto-ingestion folder. |
-| `GET` | `/api/documents` | List all ingested documents, active versions, chunk counts, and metadata. |
-| `GET` | `/api/documents/{doc_id}/versions` | Retrieve version history for a content-addressed document. |
-| `DELETE`| `/api/documents/{doc_id}` | Purge a document and delete its vectors from Qdrant. |
-| `POST` | `/api/documents/{old_doc_id}/replace` | Upload a new version to supersede an existing document. |
+### Document Ingestion, Storage & ACLs
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/upload` | Admin | Ingest a single uploaded file into Qdrant. |
+| `POST` | `/api/upload/batch` | Admin | Upload multiple files concurrently (`Semaphore(3)`). |
+| `POST` | `/api/upload/stream` | Admin | Upload with real-time 10-stage SSE progress events. |
+| `POST` | `/api/ingest/folder` | Admin | Trigger a content-addressed scan of `data/inbox/`. |
+| `GET` | `/api/documents` | User | List active documents accessible to the caller (`allowed_users` filtered). |
+| `GET` | `/api/documents/{doc_id}/versions` | User | Retrieve content-addressed lineage history for a document. |
+| `POST` | `/api/documents/{old_doc_id}/replace` | Admin | Atomic version replacement in Qdrant (`_stream` variant also supported). |
+| `POST` | `/api/documents/{old_doc_id}/replace/stream` | Admin | Streaming atomic document replacement via SSE. |
+| `DELETE`| `/api/documents/{doc_id}` | Admin | Purge document vectors from Qdrant and unregister metadata. |
+| `GET` / `POST` | `/api/documents/{doc_id}/access` | Admin | Read or update per-document `allowed_users` across document versions. |
+| `GET` | `/api/users` | Admin | List user accounts configured in `ALPHA_USERS`. |
 
 ### Chat & Query Endpoints
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/query` | Direct, stateless RAG query endpoint (returns JSON answer and sources). |
-| `GET` | `/api/chats` | List all user chat sessions. |
-| `POST` | `/api/chats` | Create a new chat session. |
-| `PATCH`| `/api/chats/{chat_id}` | Rename an existing chat session. |
-| `DELETE`| `/api/chats/{chat_id}` | Delete a chat session and its message history. |
-| `GET` | `/api/chats/{chat_id}/messages` | Retrieve conversation history for a chat. |
-| `POST` | `/api/chats/{chat_id}/messages` | Post a message and receive a non-streaming response. |
-| `POST` | `/api/chats/{chat_id}/messages/stream` | Stream message response via SSE with thinking traces and tokens. |
-| `POST` | `/api/chats/{chat_id}/document` | Generate an LLM-restructured professional Markdown report from the chat. |
-| `POST` | `/api/chats/{chat_id}/title` | Auto-generate a descriptive title for a chat based on its messages. |
-| `POST` | `/api/chats/{chat_id}/messages/{msg_id}/feedback` | Submit thumbs up/down user feedback on a generated message. |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/query` | User | Stateless RAG/SQL query with `resolve_query_target` and forced caller `user_id` isolation. |
+| `GET` / `POST` | `/api/chats` | User | List or create owner-private chat sessions. |
+| `PATCH` / `DELETE` | `/api/chats/{chat_id}` | Owner | Rename or delete an owned chat session and its messages. |
+| `GET` / `POST` | `/api/chats/{chat_id}/messages` | Owner | Retrieve history or post a non-streaming query in the chat. |
+| `POST` | `/api/chats/{chat_id}/messages/stream` | Owner | Stream `thinking`, `chunk`, `done`, and `error` events over SSE. |
+| `POST` | `/api/chats/{chat_id}/messages/ingestion` | Session | Record an ingestion card in chat history. |
+| `POST` | `/api/chats/{chat_id}/document` | Owner | Restructure a conversation into a Markdown report via LLM. |
+| `POST` | `/api/chats/{chat_id}/title` | Owner | Auto-generate a 4–6 word chat title (`chat_title` task). |
+| `POST` | `/api/chats/{chat_id}/messages/{msg_id}/feedback` | Optional | Submit thumbs `up`/`down`/comment and trigger `auto_learning` feedback recording. |
 
-### Providers, Telemetry & Settings
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/providers` | List available providers and model statuses for the UI picker. |
-| `GET` | `/api/providers/usage` | Provider token consumption totals and bottleneck analytics. |
-| `GET` | `/api/pipeline/metrics` | Pipeline latency distributions and stage pass rates. |
-| `GET` | `/api/settings` | Retrieve user preferences (theme, soft-pinned provider). |
-| `POST` | `/api/settings` | Update user preferences. |
-| `POST` | `/api/settings/sync-schema` | Trigger on-demand database schema reflection. |
-| `GET` | `/api/ui/telemetry/overview` | Pipeline telemetry metrics overview. |
-| `GET` | `/api/ui/telemetry/failures` | Error taxonomy and failure logs. |
-| `GET` | `/api/ui/telemetry/guards` | Runtime guard stats (Citation, Temporal, Schema). |
-| `GET` | `/api/ui/telemetry/traces` | Distributed trace spans. |
+### Multi-Database Connections, Providers, Settings & Telemetry
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/databases` | User | List active databases accessible to the current user. |
+| `GET` | `/api/admin/databases` | Admin | List all onboarded database packs with owner and sync metadata. |
+| `GET` | `/api/admin/database-engines` | Admin | List supported engine metadata (`sqlite`, `mysql`, `postgresql`, `mssql`, `oracle`). |
+| `POST` | `/api/databases/connect/test` & `/api/databases/connect` | Admin | Test connection or save + scaffold a new database pack (`config/connections.json`). |
+| `GET` / `POST` / `DELETE` | `/api/databases/{db_id}/connection` | Admin | Inspect (redacted password), test/update, or remove a database connection. |
+| `GET` / `POST` | `/api/databases/{db_id}/access` | Admin | Manage per-database `allowed_users` inside `databases/<db_id>/db.yaml`. |
+| `GET` / `PUT` | `/api/me/database` | User / Admin | Inspect or switch the active database for the authenticated admin. |
+| `GET` | `/api/providers` & `/api/providers/usage` | Public | List available providers and live RPM/RPD/TPM/TPD usage metrics. |
+| `GET` / `POST` | `/api/settings` | Public | Read or persist UI settings (`theme`, soft-pinned provider). |
+| `POST` | `/api/settings/sync-schema` | Admin | Trigger 12-phase live schema reflection, SA mining, and Qdrant sync for a `db_id`. |
+| `GET` | `/api/pipeline/metrics` & `/api/ui/telemetry/*` | Public | Pipeline scores, telemetry overview, failures, guards, and span traces. |
 
 ---
 
@@ -435,16 +483,16 @@ Antarkosh provides a built-in CLI (`Antarkosh`, entrypoint in `src/cli.py`):
 # Display CLI usage
 Antarkosh
 
-# Ingest a single file or an entire directory of documents
+# Ingest a single file or recursively ingest a directory of documents
 Antarkosh ingest ./sample_documents/
 
 # Query the pipeline directly from your terminal
 Antarkosh query "What were our total sales in Q3 2025?"
 
-# Check provider connectivity and model availability
+# Check provider connectivity and configured availability
 Antarkosh health
 
-# Start the web service
+# Start the FastAPI web service on 0.0.0.0:8000
 Antarkosh serve
 ```
 
@@ -452,22 +500,21 @@ Antarkosh serve
 
 ## 🛠️ Developer & Operations Scripts
 
-The `scripts/` directory contains operational and diagnostic utilities:
+The `scripts/` directory organizes utilities across `db/`, `eval/`, `analytics/`, `ops/`, `golden/`, `rollout/`, and `sync/`:
 
 | Script | Command | Purpose |
 |---|---|---|
-| **Provider Health** | `python scripts/check_providers.py` | Pings all configured models across providers; identifies deprecated slugs. |
-| **Production Smoke Test** | `python scripts/production_smoke_test.py` | Runs end-to-end canary verification on local or deployed instances. |
-| **Adversarial Smoke Test** | `python scripts/adversarial_smoke_test.py` | Executes SQL injection, table shadowing, and prompt injection probes. |
-| **DB Setup** | `python scripts/setup_db.py` | Creates the local SQLite demonstration database (`data/live_data.db`). |
-| **Load MySQL Dump** | `python scripts/load_mysql_dump.py` | Converts and loads standard SQL dumps into SQLite or MySQL test instances. |
-| **Build Behavioral Atlas** | `python scripts/build_behavioral_atlas.py` | Generates schema metadata and behavioral patterns for Text-to-SQL. |
-| **Build SQL Glossary** | `python scripts/build_sql_glossary.py` | Extracts business terms and synonym mappings to physical columns. |
-| **Build SQL Relationships**| `python scripts/build_sql_relationships.py`| Maps multi-table foreign-key relationships into `sql_relationships.json`. |
-| **Shadow Audit Runner** | `python scripts/run_shadow_audit.py` | Audits runtime guards in shadow mode to measure false-positive rates. |
-| **Batch Evaluation** | `python scripts/run_batch_eval.py` | Executes batch benchmark evaluation runs. |
-| **Verify Atlas** | `python scripts/verify_atlas.py` | Verifies behavioral schema atlas consistency against live database tables. |
-| **Verify Telemetry** | `python scripts/verify_telemetry.py` | Validates telemetry event serialization and event logging. |
+| **Provider Health** | `python scripts/ops/check_providers.py` | Pings configured models across providers and flags broken or EOL slugs. |
+| **Feature Flag Rollout** | `python scripts/rollout/manage_flags.py status` | Inspect, enable, or disable per-database flags in `config/feature_flags.yaml` with backups. |
+| **Sync Version Rollback** | `python scripts/sync/manage_versions.py list --db <id>` | Inspect or roll back database knowledge snapshots stored in `.sync/versions/`. |
+| **Learned Term Revocation** | `python scripts/ops/term_pairs.py revoke --db-id <id> "<phrase>"` | Audit or revoke user-confirmed learned phrases (`auto_learning_apply`). |
+| **Production Smoke Test** | `python scripts/eval/production_smoke_test.py` | End-to-end canary verification against local or deployed instances. |
+| **Adversarial Smoke Test** | `python scripts/eval/adversarial_smoke_test.py` | Executes SQL injection, CTE table shadowing, and prompt injection probes. |
+| **DB Setup & Dump Load** | `python scripts/db/setup_db.py` / `load_mysql_dump.py` | Creates demo SQLite DB (`data/live_data.db`) or loads SQL dumps into test DBs. |
+| **Metadata Harvesters** | `python scripts/db/auto_harvest_metadata.py` / `build_sql_glossary.py` | Harvests live enum values and builds `glossary.json` / `column_glossary.json`. |
+| **Relationships & Atlas** | `python scripts/db/build_sql_relationships.py` / `build_behavioral_atlas.py` | Generates `databases/<db_id>/schema/relationships.json` and `semantics/behavioral_atlas.json`. |
+| **Evaluation & Shadow Audit**| `python scripts/eval/run_shadow_audit.py` / `run_batch_eval.py` | Measures guard shadow-mode alerts and batch benchmark accuracy. |
+| **Verify Atlas & Telemetry** | `python scripts/db/verify_atlas.py` / `scripts/ops/verify_telemetry.py` | Checks atlas consistency against live schemas and validates telemetry JSONL output. |
 
 ---
 
@@ -475,108 +522,83 @@ The `scripts/` directory contains operational and diagnostic utilities:
 
 ```text
 Antarkosh/
-├── .env.example                 # Template for environment variables
-├── Dockerfile                   # Multi-stage production container image
+├── .env.example                 # Environment variable template (API keys, Qdrant, DB bootstrap, BGE)
+├── Dockerfile                   # Production image (CPU Torch + FlagEmbedding + FastAPI + bundled UI)
 ├── render.yaml                  # Cloud deployment blueprint (Render)
-├── pyproject.toml               # Python project configuration & dependencies
+├── pyproject.toml               # Python 3.11+ dependencies, CLI script, pytest/ruff settings
+├── uv.lock                      # Deterministic uv lockfile
+├── CLAUDE.md                    # Architectural standards & engineering guidelines
 ├── README.md                    # This master documentation file
 │
-├── config/                      # Configuration files & schema registries
-│   ├── behavioral_schema_atlas.json # Behavioral schema definitions (70 tables)
-│   ├── features.yaml            # Optimization feature flags
-│   ├── providers.yaml           # LLM task-to-provider routing & fallback rules
-│   ├── sql_column_glossary.json # Domain synonyms mapped to physical columns
-│   ├── sql_glossary.json        # High-level business concepts
-│   ├── sql_relationships.json   # 1-hop FK join paths (162 paths)
-│   └── validation_thresholds.yaml # Guard validation thresholds
+├── config/                      # Global configuration registries & glossaries
+│   ├── acronym_expansions.json  # Domain acronym expansions for RAG retrieval
+│   ├── alpha_users.py           # User directory & role definitions (admin / user accounts)
+│   ├── connections.example.json # Multi-DB connection template (secrets live in gitignored connections.json)
+│   ├── feature_flags.example.yaml # Global guards & 27 per-DB rollout flag templates
+│   ├── features.yaml            # Global pipeline feature switches
+│   ├── iso_country_codes.json   # Country ISO codes & country terms for country_guard
+│   ├── providers.yaml           # Task-to-provider routing & fallback chains
+│   ├── universal_erp_glossary.json # Shared ERP semantic concepts for Release 4 glossary mapping
+│   └── validation_thresholds.yaml  # SQL complexity & confidence thresholds
 │
-├── data/                        # Local runtime state (gitignored)
-│   ├── chats.json               # Chat session metadata
-│   ├── messages.json            # Conversation history
-│   ├── live_data.db             # Local SQLite database for Text-to-SQL
-│   ├── telemetry_events.jsonl   # Structured telemetry logs
-│   ├── inbox/                   # Drop-folder for autonomous ingestion
-│   └── uploads/                 # Temporary storage for uploaded documents
+├── data/                        # Runtime JSON state, uploads, Qdrant local store, telemetry (gitignored)
 │
-├── docs/                        # Architecture and deep technical specifications
-│   ├── ARCHITECTURE.md          # In-depth architectural context map
-│   ├── DEPLOY.md                # Cloud and container deployment guide
-│   ├── V1_1_GUARD_CALIBRATION_PLAN.md # Guard false-positive reduction plan
-│   └── text_to_sql_pipeline_architecture.md # Master 9-stage SQL architecture
+├── docs/                        # Architecture, deployment, Multi-DB specs & task activity logs
+│   ├── ARCHITECTURE.md          # Detailed system architecture, Mermaid flow diagrams & traces
+│   ├── architecture_diagram.jpg # Updated visual Antarkosh architecture & flow infographic
+│   ├── DEPLOY.md                # Docker and Render deployment guide
+│   ├── MULTI_DB_STRUCTURE.md    # Multi-database knowledge pack & engine separation spec
+│   ├── document-identity.html   # Content-addressed document identity & version cutover reference
+│   ├── databases/               # Engine-specific setup guides (ODBC_DRIVER_SETUP.md)
+│   └── sql/                     # SQL architecture, release specs & policy mapping docs
 │
-├── evals/                       # Evaluation datasets & benchmark runners
-│   └── Antarkosh/
-│       ├── questions.jsonl      # 163 enterprise evaluation questions
-│       ├── Antarkosh_schema.json # Physical schema blueprint
-│       ├── run_eval.py          # Benchmark runner (offline & live judge)
-│       └── reports/             # Coverage and performance reports
+├── databases/                   # Isolated per-database knowledge packs
+│   ├── _template/               # Starter pack copied on new DB onboarding
+│   └── erp_main/                # Default production ERP pack (schema/, semantics/, evals/)
 │
-├── Antarkosh_UI/                # React single-page application source (Vite)
+├── evals/                       # Shared cross-database evaluation runners (run_eval.py, run_full_eval.py)
+│
+├── Antarkosh_UI/                # React 19 + Vite 8 SPA source
 │   ├── src/
-│   │   ├── components/          # Chat, ThinkingTrace, Mermaid, IngestionCard
-│   │   ├── pages/               # Home, Documents, Settings, About
-│   │   ├── services/            # Axios API client & SSE stream readers
-│   │   ├── store/               # Zustand state store
-│   │   ├── styles/              # Vanilla CSS design system
-│   │   └── utils/               # PDF export & theme engine
-│   ├── index.html
+│   │   ├── components/          # Chat, Sidebar, Message, ThinkingTrace, MermaidDiagram, JumpToLatest, DatabaseResultCard, ProviderStatus, ModeSelector, etc.
+│   │   ├── pages/               # Home, Documents, Databases, Settings, Login
+│   │   ├── services/            # http.js (Axios + auth interceptor) & api.js
+│   │   ├── store/               # store.js (Zustand auth, streaming, chats, docs, multi-DB sync)
+│   │   ├── styles/              # globals.css (dark/light themes, minimal scrollbars) & markdown.css
+│   │   └── utils/               # excelExport.js, pdfExport.js, theme.js, useDialogA11y.js
 │   ├── package.json
-│   └── vite.config.js           # Builds into ../frontend
+│   └── vite.config.js           # Builds static bundle into ../frontend
 │
-├── frontend/                    # Compiled React UI static assets (served by FastAPI)
+├── frontend/                    # Compiled React UI assets served directly by FastAPI
 │
-├── scripts/                     # Operational, setup, and diagnostic scripts
+├── scripts/                     # Automation & diagnostic scripts
+│   ├── analytics/               # Baseline aggregation & ROI/telemetry analyzers
+│   ├── db/                      # Atlas, glossary, relationship builders & DB helpers
+│   ├── eval/                    # Smoke tests, question suites & shadow audit tools
+│   ├── golden/                  # Synthetic golden case & failure ingestion helpers
+│   ├── ops/                     # Provider health checks, term-pair revocation, telemetry checks
+│   ├── rollout/                 # Per-DB feature flag CLI (manage_flags.py)
+│   └── sync/                    # Sync snapshot inspector & rollback CLI (manage_versions.py)
 │
 ├── src/                         # Core Python backend
-│   ├── api/                     # FastAPI route modules
-│   │   ├── auth.py              # Session authentication
-│   │   ├── query.py             # Stateless RAG endpoints
-│   │   ├── ui.py                # Chat, streaming, and UI management
-│   │   └── upload.py            # Single, batch, and streaming ingestion
-│   ├── core/                    # Engine foundations
-│   │   ├── config.py            # Typed settings & environment loader
-│   │   ├── db_client.py         # Async SQLite & MySQL connection pools
-│   │   ├── file_lock.py         # Cross-platform advisory file locking
-│   │   ├── ingestion_registry.py# Content-addressed deduplication
-│   │   ├── paths.py             # Path-traversal sanitization
-│   │   ├── provider_client.py   # Multi-provider routing engine (~750 lines)
-│   │   ├── rate_limiter.py      # Provider rate limiters & backoff
-│   │   ├── sql_dialects.py      # Dialect registry (SQLite, MySQL)
-│   │   └── state.py             # JSON Data Access Object
-│   ├── guards/                  # Runtime validation guards
-│   │   ├── citation_guard.py    # Anti-hallucination footnote validator
-│   │   ├── schema_guard.py      # Schema sufficiency validator
-│   │   └── temporal_guard.py    # Temporal intent & projection validator
-│   ├── models/                  # Pydantic schemas & trace models
-│   ├── pipeline/                # High-level orchestrators
-│   │   ├── folder_ingestion.py  # Background drop-folder watcher
-│   │   ├── ingestion.py         # 14-stage document ingestion pipeline
-│   │   └── query.py             # Hybrid query pipeline coordinator
-│   ├── stages/                  # Atomic pipeline stages (s01 to s14)
-│   │   ├── s01_file_detection.py# MIME & magic file inspection
-│   │   ├── s02_classification.py# Zero-shot document classification
-│   │   ├── s03_parsing.py       # PDF, DOCX, PPTX, XLSX parsers
-│   │   ├── s04_ocr.py           # Gemini vision OCR
-│   │   ├── s05_layout.py        # Gemini layout analysis
-│   │   ├── s06_tables.py        # Camelot table extraction
-│   │   ├── s07_s08_visuals.py   # Vision chart extraction & captioning
-│   │   ├── s09_chunking.py      # Semantic token chunking
-│   │   ├── s10_embeddings.py    # BGE-M3 dense + sparse vectors (local)
-│   │   ├── s11_vector_store.py  # Qdrant upsert & RRF
-│   │   ├── s12_s13_s14_retrieval.py # Hybrid search, reranking & synthesis
-│   │   ├── s12b_sql_retrieval.py# 9-stage Text-to-SQL engine
-│   │   └── sql_repair.py        # Delta repair prompt generator
-│   ├── utils/                   # Accelerators & utilities
-│   │   ├── circuit_breaker.py   # Circuit breaker pattern
-│   │   ├── fast_path.py         # Layer 2 template fast-path
-│   │   ├── schema_budget.py     # Schema compaction (<1500 tokens)
-│   │   ├── semantic_cache.py    # Layer 1 semantic cache
-│   │   ├── sql_safety.py        # sqlglot AST sanitizer
-│   │   └── telemetry.py         # Structured telemetry logger
-│   ├── cli.py                   # Command-line interface
-│   └── main.py                  # FastAPI application entry point
+│   ├── api/                     # FastAPI auth, db_resolution, stateless query, upload & modular ui/* routers
+│   ├── core/                    # Config, multi-key ProviderRouter, RateLimiter, portalocker State, DB client
+│   ├── guards/                  # Runtime Citation, Temporal & Schema Sufficiency guards
+│   ├── models/                  # Pydantic request/response schemas & distributed trace models
+│   ├── pipeline/                # QueryPipeline coordinator (query, query_stream, query_with_trace)
+│   ├── prompts/                 # Shared prompt templates
+│   ├── rag/                     # IngestionPipeline, FolderIngestion, IngestionRegistry, Retriever/Reranker/Generator & stages s01–s11
+│   ├── sql/                     # Multi-DB Text-to-SQL engine: connectors/, dialects/, sync/, sa/, safety/, repair/, relationships/, paths/, semantics/, profiles/, clarify.py, generation.py, schema_retrieval.py, semantic_cache.py, fast_path.py
+│   ├── utils/                   # CircuitBreaker, error classification, feature_flags, query_budget, telemetry, traces
+│   ├── cli.py                   # CLI entrypoint (`Antarkosh`)
+│   └── main.py                  # FastAPI entrypoint, startup Qdrant reconcile & SPA static host
 │
-└── tests/                       # Complete pytest suite (372 tests)
+└── tests/                       # Complete pytest suite (3,161 collected tests + golden benchmarks)
+    ├── sql/                     # 99 test modules: dialects, connectors, sync/SA, clarify, fanout, AST safety
+    ├── rag/                     # 23 test modules: ingestion s01–s11, Qdrant, RRF retrieval, citations
+    ├── core/                    # 28 test modules: multi-key providers, failover, circuit breaker, flags
+    ├── api/                     # 6 test modules: auth sessions, multi-DB ACL isolation, chat routes
+    └── golden/                  # QTS 17-question regression set, v1 benchmark & repair fixtures
 ```
 
 ---
@@ -584,11 +606,11 @@ Antarkosh/
 ## 🚀 Getting Started & Installation
 
 ### Prerequisites
-- **Python 3.11 or newer**
-- **Node.js 18+ and npm** (for compiling the frontend)
-- At least one free-tier API key for **Google AI Studio**, **Groq** or **NVIDIA NIM** (vision, answer generation and text-to-SQL)
-- Document embeddings and reranking run **locally** with BGE-M3 and `bge-reranker-v2-m3`.
-- Qdrant can run locally without Docker.
+- **Python 3.11 or newer** (`uv` recommended via `uv.lock`, or standard `venv` + `pip`)
+- **Node.js 18+ and npm** (for compiling `Antarkosh_UI`)
+- At least one free-tier API key for **OpenRouter**, **Groq**, **Google AI Studio**, or **NVIDIA NIM**
+- **Local ML Models:** Document embeddings (`BAAI/bge-m3`) and reranking (`BAAI/bge-reranker-v2-m3`) run locally on CPU/GPU via `FlagEmbedding`
+- **Qdrant:** Local Qdrant binary/container or Qdrant Cloud (optional in-memory fallback for ephemeral testing)
 
 ### 1. Clone & Set Up Python Virtual Environment
 ```bash
@@ -596,45 +618,31 @@ Antarkosh/
 git clone https://github.com/Mihirmaru22/Antarkosh.git
 cd Antarkosh
 
-# Create and activate virtual environment
+# Create and activate virtual environment (or run `uv sync`)
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
 # Install backend dependencies in editable mode
 pip install -e .
 
-# (Optional) Install development and MySQL dependencies
-pip install -e ".[dev,mysql]"
+# (Optional) Install dev tools or SQL database extras
+pip install -e ".[dev,mysql,postgresql,mssql,oracle]"
 ```
 
-### 2. Configure Environment Variables
-Copy `.env.example` to `.env` and insert your API keys:
+### 2. Configure Environment Variables & Local Feature Flags
+Copy `.env.example` to `.env` (and optionally `config/feature_flags.example.yaml` to `config/feature_flags.yaml`):
 ```bash
 cp .env.example .env
+cp config/feature_flags.example.yaml config/feature_flags.yaml
 ```
+Keep `DEFAULT_PROVIDER=auto` so SQL reasoning/repair routes use Groq `qwen/qwen3.8-27b` -> Gemini `gemini-3.6-flash` while general/vision/synthesis tasks follow `config/providers.yaml`.
 
-For local Qdrant, use `QDRANT_URL=http://localhost:6333` and leave
-`QDRANT_API_KEY` empty. Keep at least one of `GEMINI_API_KEY`, `GROQ_API_KEY` or
-`NVIDIA_NIM_API_KEY` configured. Vision ingestion uses Google Gemini, while
-embeddings and reranking remain local. The first ingest and first question download
-the BGE-M3 and reranker models from Hugging Face into the user cache.
-
-*(See the [Configuration Reference](#-configuration-reference-env) section below for details.)*
-
-### 3. Start Qdrant locally (optional)
-
-Download the latest Qdrant release from
-<https://github.com/qdrant/qdrant/releases>, extract it into its own folder outside
-the project, and start it there:
-
+### 3. Start Qdrant Locally (Optional)
+Download a Qdrant release from <https://github.com/qdrant/qdrant/releases>, extract it outside the repo, and launch it before starting Antarkosh:
 ```powershell
 .\qdrant.exe
 ```
-
-On macOS or Linux, run `./qdrant`. Keep the process running while using Antarkosh
-and check <http://localhost:6333/dashboard>. No API key is needed for a local server.
-If `QDRANT_URL` is empty, the application uses a temporary in-memory store and all
-ingested data is lost when the process stops.
+On macOS or Linux, run `./qdrant`. Verify at <http://localhost:6333/dashboard>. If `QDRANT_URL` is empty, Antarkosh falls back to an in-memory Qdrant instance (vectors reset when the process stops).
 
 ### 4. Build the Frontend
 ```bash
@@ -643,131 +651,104 @@ npm install
 npm run build
 cd ..
 ```
-The compiled files are automatically written to `frontend/`, which FastAPI serves.
+Compiled assets are output directly into `frontend/`, which FastAPI serves at `/`.
 
 ### 5. Initialize Demo Database (Optional)
-If querying the local demonstration database:
 ```bash
-python scripts/setup_db.py
+python scripts/db/setup_db.py
 ```
 
 ### 6. Launch the Web Application
 ```bash
-# Start the FastAPI server on port 8000
 uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
 ```
-Open **[http://localhost:8000](http://localhost:8000)** in your browser.
+Open **[http://localhost:8000](http://localhost:8000)** and sign in with an account from `config/alpha_users.py` (admin accounts can connect databases under `/databases` and upload/ACL-manage files under `/documents`).
 
-The first time you ingest a document, BGE-M3 is downloaded for dense and sparse
-embeddings. The first question downloads `bge-reranker-v2-m3`. On CPU, keep
-`RETRIEVAL_TOP_K=60` and `RERANK_TOP_K=25` (or lower) for shorter query times.
-
-Old documents are automatically re-indexed when their recorded embedding model is
-missing or differs from the current model. Documents already using the current model
-continue to be skipped.
-
-### Local troubleshooting
-
-- **`FlagEmbedding is not installed`**: run `pip install -e .` in the same environment used to start the app.
-- **Embedding or reranking is slow**: this is expected on CPU; reduce retrieval and reranking limits.
-- **Connection refused on port 6333**: start Qdrant or leave `QDRANT_URL` empty to use the temporary in-memory store.
-- **Linux CPU-only setup**: install the CPU Torch build before the project dependencies with `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
-- **Windows + VS Code**: close VS Code before `uv sync` if Ruff reports that `.venv\Scripts\ruff.exe` is locked.
-
-### Local verification
-
-```bash
-pytest
-QDRANT_TEST_URL=http://localhost:6333 pytest tests/test_local_qdrant_integration.py
-```
+### Local Troubleshooting
+- **`FlagEmbedding is not installed`:** Run `pip install -e .` (or `uv sync`) in the active virtual environment.
+- **CPU embedding/rerank latency:** First ingestion/query downloads `BAAI/bge-m3` and `BAAI/bge-reranker-v2-m3`. Lower `RETRIEVAL_TOP_K` / `RERANK_TOP_K` on CPU-constrained hosts if needed.
+- **SQL Server ODBC errors:** Ensure Microsoft `ODBC Driver 18 for SQL Server` is installed — see [docs/databases/ODBC_DRIVER_SETUP.md](docs/databases/ODBC_DRIVER_SETUP.md).
+- **Linux CPU-only PyTorch:** Install CPU Torch first via `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
 ---
 
 ## ⚙️ Configuration Reference (.env)
 
 | Variable | Description | Default / Example | Required |
-|---|---|---|:---:|
-| `GEMINI_API_KEY` | Google AI Studio API key (Gemini 2.5/3.5 Flash). | `AIzaSy...` | **Yes** |
-| `GROQ_API_KEY` | Groq API key(s). Comma-separate multiple keys for auto-rotation. | `gsk_key1,gsk_key2` | **Yes** |
-| `NVIDIA_NIM_API_KEY` | NVIDIA NIM API key (Nemotron, Llama Vision). | `nvapi-...` | **Yes** |
-| `QDRANT_URL` | Qdrant Cloud cluster endpoint or local server. | `http://localhost:6333` | **Yes** |
-| `QDRANT_API_KEY` | Qdrant Cloud API key; leave empty for local Qdrant. | `your_qdrant_key` | **Yes for cloud** |
-| `OPENROUTER_API_KEY` | OpenRouter API key for aggregator models. | `sk-or-...` | Optional |
-| `DEFAULT_PROVIDER` | Soft-pin provider (`openrouter`, `gemini`, `groq`, `nvidia_nim`, or `auto`). | `openrouter` | No |
-| `DB_ENGINE` | Database engine for Text-to-SQL (`sqlite` or `mysql`). | `sqlite` | No |
-| `DB_HOST` | MySQL database hostname. | `localhost` | If MySQL |
-| `DB_PORT` | MySQL database port. | `3306` | If MySQL |
-| `DB_NAME` | MySQL database name. | `Antarkosh` | If MySQL |
-| `DB_READONLY_USER` | MySQL user with read-only `SELECT` privileges. | `readonly_user` | If MySQL |
-| `DB_READONLY_PASSWORD` | Password for the read-only user. | `secret` | If MySQL |
-| `AUTO_INGEST_ON_STARTUP` | Scan `data/inbox/` once upon server boot. | `false` | No |
-| `AUTO_INGEST_INTERVAL_SECONDS` | Background scan interval for `data/inbox/` (0 = disabled). | `0` | No |
-| `CORS_ALLOW_ORIGINS` | Comma-separated CORS allowed browser origins. | `http://localhost:5173` | No |
+|---|---|---|---|
+| `GEMINI_API_KEY` | Google AI Studio key(s) (`gemini-3.6-flash`, `gemini-3.1-flash-lite`). Comma-separate for pooling. | `AIzaSy...,AIzaSy...` | **Recommended** |
+| `GROQ_API_KEY` | Groq API key(s) (`qwen/qwen3.8-27b` SQL, `openai/gpt-oss-120b`). Comma-separate for pooling. | `gsk_key1,gsk_key2` | **Recommended** |
+| `NVIDIA_NIM_API_KEY` | NVIDIA NIM API key(s) (`nemotron-3.5-*`, `nemotron-3-ultra`). | `nvapi-...` | **Recommended** |
+| `OPENROUTER_API_KEY` | OpenRouter key(s) (`google/gemma-4-31b-it:free`, `nemotron-3.5-super-vl:free`). | `sk-or-key1,sk-or-key2` | **Recommended** |
+| `DEFAULT_PROVIDER` | Soft-pin provider (`auto`, `groq`, `gemini`, `nvidia_nim`, `openrouter`). Keep `auto` for task chains. | `auto` | No |
+| `QDRANT_URL` / `QDRANT_API_KEY` | Qdrant Cloud cluster URL + key, or `http://localhost:6333` with empty key. | `http://localhost:6333` | **Yes for persistent vectors** |
+| `DB_ENGINE` | Default SQL engine (`sqlite`, `mysql`, `postgresql`, `mssql`, `oracle`). | `sqlite` (`mysql` in `.env.example`) | No |
+| `DB_HOST` / `DB_PORT` / `DB_NAME` | Target DB connection fields (UI saves per-DB connections into `config/connections.json`). | `localhost` / `3306` | If non-SQLite |
+| `DB_READONLY_USER` / `DB_READONLY_PASSWORD` | Dedicated read-only database user credentials. | `readonly_user` | If non-SQLite |
+| `DB_ODBC_DRIVER` | Installed ODBC driver name for Microsoft SQL Server (`mssql`). | `ODBC Driver 18 for SQL Server` | If MSSQL |
+| `ADMIN_USERS` | Comma-separated extra usernames granted admin DB/sync privileges alongside `admin`. | `vedanshi,pm` | No |
+| `ALLOW_HEADER_AUTH` / `STRICT_DB_OWNERSHIP` | Enable `X-User-Id` header auth in trusted tooling (`false`), or isolate admin DBs strictly per owner (`false`). | `false` | No |
+| `AUTO_INGEST_ON_STARTUP` / `INTERVAL_SECONDS` | Scan `data/inbox/` at boot or periodically in the background. | `false` / `0` | No |
+| `CORS_ALLOW_ORIGINS` | Comma-separated allowed cross-origin browser URLs (supports Vite dev origins). | `http://localhost:5173,http://127.0.0.1:5173` | No |
 
 ---
 
 ## 🚢 Production Deployment Guide
 
-Antarkosh runs as a unified process (FastAPI serving the API and bundled React UI) with support for long-lived Server-Sent Events (SSE).
+Antarkosh runs as a single container/process (`uvicorn src.main:app`) serving both FastAPI SSE streams and compiled `frontend/` static assets without proxy buffering.
 
 ### 1. Run with Docker Locally
 ```bash
-# Build the production container
-docker build -t Antarkosh .
+# Build the production container (installs CPU Torch + BGE-M3 + system libs)
+docker build -t antarkosh .
 
-# Run the container with environment variables
-docker run -d --name Antarkosh -p 8000:8000 --env-file .env Antarkosh
+# Run with environment variables and optional persistent volume at /app/data
+docker run -d --name antarkosh -p 8000:8000 --env-file .env antarkosh
 
-# Access the interface
-open http://localhost:8000
+# Access the interface at http://localhost:8000
 ```
 
-### 2. Deploy to Render (Free-Tier Cloud)
-Antarkosh includes a `render.yaml` blueprint:
-1. Push your repository to GitHub.
-2. In Render, select **New $\rightarrow$ Blueprint** and connect this repository.
-3. Render reads `render.yaml`, configures the Python web service, and sets health endpoints.
-4. Input your secret environment variables (`GEMINI_API_KEY`, `GROQ_API_KEY`, `NVIDIA_NIM_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`) — embeddings and reranking still require the BGE models to be available to the server.
-5. Deploy. Every subsequent push to `main` redeploys automatically.
+### 2. Deploy to Render (Cloud Blueprint)
+Antarkosh ships `render.yaml` (`healthCheckPath: /api/health`, `DEFAULT_PROVIDER: auto`, `DB_ENGINE: sqlite`):
+1. Push your repository to GitHub and select **New → Blueprint** in Render.
+2. Add your API keys (`GEMINI_API_KEY`, `GROQ_API_KEY`, `NVIDIA_NIM_API_KEY`, `OPENROUTER_API_KEY`) and Qdrant settings (`QDRANT_URL`, `QDRANT_API_KEY`).
+3. For persistent runtime state across redeploys, mount a disk at `/app/data` and optionally configure `CONNECTIONS_FILE=/app/data/connections.json`, `LEARNED_DATA_DIR=/app/data/learned`, and `SESSION_STORE_FILE=/app/data/sessions.json`. See [docs/DEPLOY.md](docs/DEPLOY.md) for details.
 
 ---
 
 ## 🔒 Concurrency, Portability & Safety
 
-1. **Host-Independent Document Identity:**
-   - Document hashes, versions, and active flags live inside Qdrant payloads as a single source of truth.
-   - Container restarts or deployments to fresh hosts never lose ingestion state.
-2. **Cross-Platform Concurrency:**
-   - The JSON state DAO uses `portalocker` (`src/core/file_lock.py`), providing cross-platform file locking (`SHARED` for reading, `EXCLUSIVE` for writing).
-   - Atomic file writes (writing to temporary files before replacing) prevent file corruption during server halts.
-3. **Strict Path Sandboxing:**
-   - Filenames are sanitized via `safe_basename()`, collapsing malicious paths like `../../etc/passwd` into `passwd`.
-   - Static asset serving uses `contained_path()` to ensure files never resolve outside the designated directory.
-4. **SQL Execution Sandboxing:**
-   - Multi-stage AST parsing with `sqlglot` permits only `SELECT` operations and blocks destructive queries, CTE table shadowing, and unindexed Cartesian explosions.
+1. **Host-Independent Durable Vector Registry:** Document hashes, version cutovers, and `allowed_users` ACLs persist inside Qdrant (`Antarkosh_documents`), surviving container rebuilds and stateless restarts.
+2. **Cross-Platform Concurrency & Atomic Persistence:** `portalocker` (`src/core/file_lock.py`) and atomic temp-file replacement protect chat history, user sessions, settings, and multi-DB `.sync/lock` operations on Windows, Linux, and macOS.
+3. **Path & Static Asset Sandboxing:** Uploaded filenames collapse via `safe_basename()`, and SPA asset routes enforce `contained_path()` inside `frontend/`.
+4. **Session Privacy & Hybrid Row Boundary:** HTTP-only `alpha_session` cookies isolate user chats, documents, and databases; unassigned users run document-only RAG; and hybrid SQL/doc prompts never send live database rows to external LLMs (`sql_privacy.py`).
+5. **5-Engine Read-Only SQL Enforcement:** Multi-stage `sqlglot` AST gates permit only `SELECT`/`UNION`, block destructive statements/CTE shadowing/dangerous calls, enforce soft-delete/country rules, cap execution at 500 rows (`25s` timeout), and execute via read-only DB connections.
 
 ---
 
 ## 🧪 Running Tests
 
-The test suite contains **372 comprehensive unit and integration tests**:
+The repository includes **3,161 collected tests** across `tests/sql/` (`99` test modules), `tests/rag/` (`23`), `tests/core/` (`28`), and `tests/api/` (`6`), alongside offline golden benchmarks in `tests/golden/`:
 
 ```bash
-# Run the entire test suite
-pytest tests/ -v
+# Run the SQL, API, and Core suites
+.\.venv\Scripts\python.exe -m pytest tests/sql tests/api tests/core -q
 
-# Run core latency acceleration tests
-pytest tests/test_semantic_cache.py tests/test_fast_path.py -v
+# Run the standard 4-file SQL & Gemini regression suite
+.\.venv\Scripts\python.exe -m pytest tests/sql/test_phase12_fixes.py tests/sql/test_route_bridges.py tests/sql/test_sync_orchestration.py tests/core/test_provider_gemini.py -q
 
-# Run Text-to-SQL retrieval & AST validation tests
-pytest tests/test_sql_retrieval.py -v
+# Run the full test suite (all testpaths: sql, rag, core, api)
+.\.venv\Scripts\python.exe -m pytest -q
 
-# Run provider routing & fallback tests
-pytest tests/test_provider_routing.py -v
+# Run the CI blocking lint gate
+.\.venv\Scripts\python.exe -m ruff check src tests scripts --select E9,F63,F7,F82 --output-format github
+
+# Score the 17-question QTS golden regression baseline (offline)
+.\.venv\Scripts\python.exe -m tests.golden.run_question_set --baseline
 ```
 
 ---
 
 ## 📄 License
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details. Free for academic, personal, and commercial use.
+This project is released under the **MIT License** (see the MIT badge header for license terms). Free for academic, personal, and commercial use.
