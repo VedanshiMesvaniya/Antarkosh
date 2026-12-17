@@ -50,6 +50,7 @@ from src.sql.soft_delete_evidence import guard_error, soft_delete_guard
 from src.sql import country_guard
 from src.sql.safety.data_recency import data_recency_note
 from src.sql.safety.empty_result_classifier import classify_empty_result
+from src.sql.safety.fanout import log_multiplied_totals
 from src.sql.safety.value_check import value_mismatch_note
 from src.utils.error_classification import classify_error
 from src.sql.learning.failure_capture import capture_sql_failure
@@ -1039,6 +1040,7 @@ async def execute_with_retry(
 
             # 4. Execute Read-Only Query
             with timed_stage("sql_execution") as exec_stage:
+                log_multiplied_totals(sql, retriever._dialect.sqlglot_dialect, retriever.db_id)  # logs only
                 rows = await run_readonly_query(sql, db_id=retriever.db_id)
                 is_zero_rows = len(rows) == 0
                 is_agg_zero = _is_aggregate_over_zero_rows(sql, rows, retriever._dialect.sqlglot_dialect)
@@ -1494,6 +1496,7 @@ async def execute_with_delta_repair(
         # Validation succeeded -> Execute read-only query
         try:
             with timed_stage("sql_execution") as exec_stage:
+                log_multiplied_totals(current_sql, retriever._dialect.sqlglot_dialect, retriever.db_id)  # logs only
                 rows = await run_readonly_query(current_sql, db_id=retriever.db_id)
                 is_zero_rows = len(rows) == 0
                 is_agg_zero = _is_aggregate_over_zero_rows(current_sql, rows, retriever._dialect.sqlglot_dialect)

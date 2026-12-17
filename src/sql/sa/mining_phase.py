@@ -30,6 +30,7 @@ from src.sql.mining.splitter import split_statements
 from src.sql.sa.routines import Routine
 from src.sql.semantics.hints import HintsCollector, write_hints
 from src.sql.semantics.policy_mappings import (
+    extract_policy_ambiguous_terms,
     extract_policy_composite_joins,
     extract_policy_glossary,
     extract_policy_joins,
@@ -115,7 +116,8 @@ async def run_mining_phase(
     policy_value_encodings = extract_policy_value_encodings(routines, catalog)
     policy_composite_joins = extract_policy_composite_joins(routines, catalog)
     policy_glossary = extract_policy_glossary(routines, catalog)
-    if collector is not None or policy_mappings or policy_joins or policy_value_encodings or policy_composite_joins or policy_glossary:
+    policy_ambiguous_terms = extract_policy_ambiguous_terms(routines, catalog)
+    if collector is not None or policy_mappings or policy_joins or policy_value_encodings or policy_composite_joins or policy_glossary or policy_ambiguous_terms:
         try:
             hints_doc = (collector or HintsCollector()).document(
                 db_id,
@@ -124,6 +126,7 @@ async def run_mining_phase(
                 policy_value_encodings=policy_value_encodings,
                 policy_composite_joins=policy_composite_joins,
                 policy_glossary=policy_glossary,
+                policy_ambiguous_terms=policy_ambiguous_terms,
             )
             report["column_hints"] = {**hints_doc["stats"], "files": write_hints(db_id, hints_doc, databases_dir)}
         except Exception as exc:  # noqa: BLE001 - optional output: it can never fail the mining phase

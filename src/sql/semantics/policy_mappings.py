@@ -31,6 +31,7 @@ POLICY_JOINS_KEY = "policy_joins"
 POLICY_VALUE_ENCODINGS_KEY = "policy_value_encodings"
 POLICY_COMPOSITE_JOINS_KEY = "policy_composite_joins"
 POLICY_GLOSSARY_KEY = "policy_glossary"
+POLICY_AMBIGUOUS_TERMS_KEY = "policy_ambiguous_terms"
 POLICY_PROCEDURE = "policy_getcolumnvaluemappings"
 POLICY_VIEW = "policy_column_value_mappings"
 POLICY_JOIN_VIEW = "policy_confirmed_join_paths"
@@ -68,6 +69,11 @@ _VALUE_ENCODING_VIEW_HEADER = _view_header_re(POLICY_VALUE_ENCODING_VIEW)
 _COMPOSITE_JOIN_VIEW_HEADER = _view_header_re(POLICY_COMPOSITE_JOIN_VIEW)
 _GLOSSARY_VIEW_HEADER = _view_header_re(POLICY_GLOSSARY_VIEW)
 _AMBIGUOUS_WORD = re.compile(r"\bambiguous\b", re.IGNORECASE)
+# "... Ask which one is meant when a question mixes country with quantity."  ->  ("country", "quantity")
+_ASK_WHEN_MIXES = re.compile(
+    r"\bask\b[^.;]*?\bwhen\s+(?:a\s+)?questions?\s+mix(?:es)?\s+([a-z_ ]{2,30}?)\s+with\s+([a-z_ ]{2,30}?)\s*(?:[.;,]|$)",
+    re.IGNORECASE,
+)
 _STORAGE_FORMATS = frozenset({
     "ISO_3166_1_ALPHA_3", "ISO_3166_1_ALPHA_2", "FREE_TEXT", "LOOKUP_TABLE",
     "APPLICATION_ENUM", "BOOLEAN_FLAG", "MIXED", "UNKNOWN",
@@ -506,6 +512,44 @@ def extract_policy_glossary(routines: Iterable[Routine], catalog: CatalogIndex |
     return rows
 
 
+def extract_policy_ambiguous_terms(routines: Iterable[Routine], catalog: CatalogIndex | None) -> list[dict[str, Any]]:
+    """Read the glossary words the policy owner calls ambiguous AND says when to ask about.
+
+    A row is kept only when it is ``CONFIRMED``, its meaning says the word is ambiguous, and it states the condition in the
+    form ``Ask ... when a question mixes X with Y`` (X and Y are kept as ``mixes``). Anything else is not acted on: without a stated
+    condition there is no safe way to know when to ask. Each kept row is ``{"terms", "tables", "meaning", "mixes", "source"}``;
+    ``tables`` are the catalog tables ``maps_to`` names. Literal rows only; nothing is executed.
+    """
+    if catalog is None:
+        return []
+    rows: list[dict[str, Any]] = []
+    for routine in routines:
+        if not _defines_policy_target(routine, POLICY_GLOSSARY_VIEW) or not routine.definition:
+            continue
+        if not _GLOSSARY_VIEW_HEADER.search(routine.definition):
+            continue
+        for fields in _view_row_fields(routine.definition, _GLOSSARY_VIEW_HEADER, expected_fields=5):
+            term_raw, meaning, maps_to, confidence, _evidence = fields
+            if confidence.strip().upper() != "CONFIRMED" or not _AMBIGUOUS_WORD.search(meaning):
+                continue
+            mixes = _ASK_WHEN_MIXES.search(meaning)
+            terms = [t.strip() for t in term_raw.split(",")]
+            terms = [t for t in terms if 2 <= len(t) <= MAX_GLOSSARY_TERM_CHARS and not t.isdigit()]
+            tables = _glossary_tables(maps_to, catalog)
+            if not mixes or not terms or len(tables) < 2:
+                continue
+            rows.append({
+                "terms": terms,
+                "tables": tables,
+                "meaning": meaning,
+                "mixes": [mixes.group(1).strip().lower(), mixes.group(2).strip().lower()],
+                "source": routine.name,
+            })
+            if len(rows) >= MAX_POLICY_GLOSSARY_TERMS:
+                return rows
+    return rows
+
+
 def _composite_columns(raw: str) -> list[str] | None:
     """``"fob_id, fob_seq"`` -> ``["fob_id", "fob_seq"]``; None unless it is 2 to 4 distinct, non-empty names."""
     parts = [part.strip().strip("[]`\"").lower() for part in raw.split(",")]
@@ -573,6 +617,7 @@ __all__ = [
     "MAX_POLICY_COMPOSITE_JOINS",
     "MAX_POLICY_JOINS",
     "MAX_POLICY_ROWS",
+    "POLICY_AMBIGUOUS_TERMS_KEY",
     "POLICY_COMPOSITE_JOINS_KEY",
     "POLICY_COMPOSITE_JOIN_VIEW",
     "POLICY_GLOSSARY_KEY",
@@ -584,6 +629,7 @@ __all__ = [
     "POLICY_VALUE_ENCODINGS_KEY",
     "POLICY_VALUE_ENCODING_VIEW",
     "POLICY_VIEW",
+    "extract_policy_ambiguous_terms",
     "extract_policy_composite_joins",
     "extract_policy_glossary",
     "extract_policy_joins",

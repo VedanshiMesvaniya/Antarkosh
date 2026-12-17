@@ -49,6 +49,7 @@ db_defaults:
   auto_soft_delete_guard_apply: false
   auto_country_guard_apply: false
   auto_policy_glossary_apply: false
+  auto_clarify_apply: false
 
 db_features:
   _example_db:
@@ -78,6 +79,7 @@ db_features:
     auto_soft_delete_guard_apply: false
     auto_country_guard_apply: false
     auto_policy_glossary_apply: false
+    auto_clarify_apply: false
 
 # =============================================================================
 # FEATURE DESCRIPTIONS & USAGE GUIDE
@@ -225,3 +227,10 @@ db_features:
 #   tables into schema retrieval first, instead of leaving the choice to similarity search alone. Whole words only (an optional plural s),
 #   at most three tables per question, never a term the policy calls ambiguous or one that names more than three tables. Needs a re-sync so
 #   column_hints.json has policy_glossary. Off: it only logs what it would add (policy_glossary_shadow); nothing changes. Starts false.
+
+# auto_clarify_apply:
+#   Ask instead of guessing, before any SQL is written. (1) A question with an explicit placeholder ("a selected country", "a selected date
+#   range", "for a QN") is answered with a request for the missing value. (2) A word the policy glossary calls ambiguous AND says when to ask
+#   about ("Ask which one is meant when a question mixes country with quantity") is asked about when the question uses the word on its own
+#   and mentions both things; the policy's own wording is used. Needs a re-sync so column_hints.json has policy_ambiguous_terms. Applies to
+#   questions answered from the database only. Off: it only logs what it would ask (clarify_shadow); nothing changes. Starts false.

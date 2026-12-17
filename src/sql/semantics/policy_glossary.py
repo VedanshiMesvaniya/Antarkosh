@@ -36,7 +36,7 @@ MAX_ANCHORS = 3  # most tables one question may gain from the glossary
 MAX_TABLES_PER_TERM = 3  # a term that names more tables than this is too broad to anchor
 
 _LOCK = threading.Lock()
-_CACHE: dict[str, tuple[tuple[Any, ...], list[dict[str, Any]]]] = {}
+_CACHE: dict[tuple[str, str], tuple[tuple[Any, ...], list[dict[str, Any]]]] = {}
 
 
 def policy_glossary_mode(db_id: str) -> str:
@@ -60,8 +60,8 @@ def _valid(row: Any) -> bool:
     )
 
 
-def load_policy_glossary(db_id: str) -> list[dict[str, Any]]:
-    """The saved glossary rows of this database (``[]`` when there are none or the file cannot be read)."""
+def _load_saved_rows(db_id: str, key: str) -> list[dict[str, Any]]:
+    """The rows saved under ``key`` in this database's ``column_hints.json`` (``[]`` when missing or unreadable)."""
     try:
         from src.sql.knowledge.loaders import get_knowledge_path
 
@@ -69,17 +69,27 @@ def load_policy_glossary(db_id: str) -> list[dict[str, Any]]:
         stat = path.stat()
         stamp = (str(path), stat.st_mtime_ns, stat.st_size)
         with _LOCK:
-            cached = _CACHE.get(db_id)
+            cached = _CACHE.get((db_id, key))
         if cached is not None and cached[0] == stamp:
             return cached[1]
         doc = json.loads(path.read_text(encoding="utf-8"))
-        rows = [r for r in (doc.get("policy_glossary") or []) if _valid(r)] if isinstance(doc, dict) else []
+        rows = [r for r in (doc.get(key) or []) if _valid(r)] if isinstance(doc, dict) else []
         with _LOCK:
-            _CACHE[db_id] = (stamp, rows)
+            _CACHE[(db_id, key)] = (stamp, rows)
         return rows
     except Exception as exc:  # noqa: BLE001 - optional evidence: no file, no change
-        logger.debug("Policy glossary not read for %s: %s", db_id, exc)
+        logger.debug("Policy rows %s not read for %s: %s", key, db_id, exc)
         return []
+
+
+def load_policy_glossary(db_id: str) -> list[dict[str, Any]]:
+    """The saved glossary rows of this database (``[]`` when there are none or the file cannot be read)."""
+    return _load_saved_rows(db_id, "policy_glossary")
+
+
+def load_policy_ambiguous_terms(db_id: str) -> list[dict[str, Any]]:
+    """The saved ambiguous-word rows (policy owner says when to ask) of this database (``[]`` when there are none)."""
+    return _load_saved_rows(db_id, "policy_ambiguous_terms")
 
 
 def _phrase_pattern(term: str) -> re.Pattern[str]:
@@ -137,6 +147,7 @@ __all__ = [
     "FLAG",
     "MAX_ANCHORS",
     "MAX_TABLES_PER_TERM",
+    "load_policy_ambiguous_terms",
     "load_policy_glossary",
     "matching_tables",
     "policy_glossary_anchor_tables",

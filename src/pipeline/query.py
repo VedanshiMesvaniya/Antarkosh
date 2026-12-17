@@ -26,6 +26,7 @@ from src.rag.retrieval import (
 )
 from src.rag.stages.s10_embeddings import EmbeddingService
 from src.rag.stages.s11_vector_store import QdrantStore
+from src.sql.clarify import clarification_for
 from src.sql.context import DEFAULT_DB_ID
 from src.sql.generation import COUNTRY_FILTER_ERROR, STATUS_FILTER_ERROR
 from src.sql.knowledge.loaders import validate_db_id
@@ -358,6 +359,16 @@ class QueryPipeline:
                 logger.info("Auto-classified query '%s' -> mode '%s'", search_query[:80], effective_mode)
 
             user_id = filters.get("user_id") if filters else None
+            # A value the question leaves open, or a word the policy says to ask about, is asked about instead of guessed
+            # (off unless auto_clarify_apply is on for this database; see src/sql/clarify.py).
+            clarification = clarification_for(search_query, target_db_id) if effective_mode == "sql" else None
+            if clarification:
+                return QueryResult(
+                    query=question,
+                    answer=clarification,
+                    model_used="clarification",
+                    reasoning_task="clarification",
+                )
             doc_subquery = search_query
             if effective_mode == "sql":
                 logger.info("[Tokens: %d/%d] [Mode: SQL] Querying live database only", budget_ctrl.get_current_usage(), budget_ctrl.max_tokens)
@@ -659,6 +670,18 @@ class QueryPipeline:
         validate_db_id(target_db_id)
         sql_retriever = self._get_sql_retriever(target_db_id)
         user_id = filters.get("user_id") if filters else None
+
+        # Same step as in query(): ask instead of guessing (off unless auto_clarify_apply is on for this database).
+        clarification = clarification_for(search_query, target_db_id) if effective_mode == "sql" else None
+        if clarification:
+            yield clarification
+            yield QueryResult(
+                query=question,
+                answer=clarification,
+                model_used="clarification",
+                reasoning_task="clarification",
+            )
+            return
 
         doc_subquery = search_query
         if effective_mode == "sql":
