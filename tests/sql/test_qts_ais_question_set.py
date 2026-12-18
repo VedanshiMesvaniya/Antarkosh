@@ -161,3 +161,24 @@ def test_the_command_line_scores_saved_answers(tmp_path, capsys: pytest.CaptureF
     saved.write_text(json.dumps({c["id"]: c["reference_sql"] for c in CASES if c["expect"] == "sql"}), encoding="utf-8")
     assert runner.main(["--answers", str(saved)]) == 0
     assert "11 of 17 passed" in capsys.readouterr().out  # the 11 SQL questions pass; the 6 "ask" ones have no answer
+
+
+# ------------------------------------------------------------------------------------------------ more than one accepted route
+
+
+def test_q7_accepts_the_pr_plants_link_table_and_the_supplier_code_route_but_not_a_guess() -> None:
+    checks = BY_ID["Q7"]["checks"]
+    via_link_table = (
+        "SELECT pm.pr_number, gpm.PRNAME FROM dbo.pr_main AS pm LEFT JOIN dbo.pr_main_plants AS pmp ON pmp.pr_number = pm.pr_number "
+        "LEFT JOIN dbo.gen_plant_master AS gpm ON gpm.PRINBR = pmp.prinbr WHERE pm.record_deleted = 'N'"
+    )
+    via_supplier_codes = (
+        "SELECT pm.pr_number, p.PRNAME FROM pr_main pm LEFT JOIN qm_logic_records lr ON lr.logic_record_id = pm.logic_record_id "
+        "LEFT JOIN gen_supplier_codes sc ON sc.supplier_code_id = lr.supplier_code_id LEFT JOIN gen_plant_master p ON p.PRINBR = sc.prinbr"
+    )
+    guessed = "SELECT pm.pr_number, p.PRNAME FROM pr_main pm JOIN gen_plant_master p ON p.PRINBR = pm.prinbr"
+    assert qs.score_sql(checks, via_link_table) == [] and qs.score_sql(checks, via_supplier_codes) == []
+    assert qs.score_sql(checks, guessed)[0].startswith("uses none of the accepted routes")
+    # The shared checks still apply to every route.
+    invented_status = via_link_table.replace("WHERE pm.record_deleted = 'N'", "WHERE gpm.active = 'A'")
+    assert qs.score_sql(checks, invented_status) == ["filters gen_plant_master.active, which the question did not ask for"]

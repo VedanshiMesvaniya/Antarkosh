@@ -26,7 +26,7 @@ from src.rag.retrieval import (
 )
 from src.rag.stages.s10_embeddings import EmbeddingService
 from src.rag.stages.s11_vector_store import QdrantStore
-from src.sql.clarify import clarification_for
+from src.sql.assume import activate, decide
 from src.sql.context import DEFAULT_DB_ID
 from src.sql.generation import COUNTRY_FILTER_ERROR, STATUS_FILTER_ERROR
 from src.sql.knowledge.loaders import validate_db_id
@@ -340,7 +340,8 @@ class QueryPipeline:
             # answered exactly as it would be with no conversation — so history never
             # biases an unrelated question. When it is a follow-up, rewrite it into a
             # standalone query so retrieval continues the current thread.
-            needs_context = bool(history) and _looks_like_followup(question)
+            answering_back = _last_turn_was_clarification(history)
+            needs_context = bool(history) and (answering_back or _looks_like_followup(question))
             search_query = question
             if needs_context:
                 search_query = await _contextualize_query(question, history, self._router)
@@ -359,13 +360,15 @@ class QueryPipeline:
                 logger.info("Auto-classified query '%s' -> mode '%s'", search_query[:80], effective_mode)
 
             user_id = filters.get("user_id") if filters else None
-            # A value the question leaves open, or a word the policy says to ask about, is asked about instead of guessed
-            # (off unless auto_clarify_apply is on for this database; see src/sql/clarify.py).
-            clarification = clarification_for(search_query, target_db_id) if effective_mode == "sql" else None
-            if clarification:
+            # What a question leaves open is decided before any SQL is written: assumed and said so, or asked about (see
+            # src/sql/assume.py and src/sql/clarify.py; both are off unless their flag is on for this database). The user's own words are
+            # checked, not a rewrite that may have filled a gap from earlier turns, unless the message answers a question back.
+            decision = decide(search_query if answering_back else question, target_db_id) if effective_mode == "sql" else None
+            activate(decision.plan if decision else None)
+            if decision and decision.ask:
                 return QueryResult(
                     query=question,
-                    answer=clarification,
+                    answer=decision.ask,
                     model_used="clarification",
                     reasoning_task="clarification",
                 )
@@ -644,7 +647,8 @@ class QueryPipeline:
         # Consult the conversation ONLY when the message looks like a follow-up
         # (see query()) — a self-contained/new-topic question stays stateless so
         # history can't bias it.
-        needs_context = bool(history) and _looks_like_followup(question)
+        answering_back = _last_turn_was_clarification(history)
+        needs_context = bool(history) and (answering_back or _looks_like_followup(question))
         search_query = question
         if needs_context:
             search_query = await _contextualize_query(question, history, self._router)
@@ -671,13 +675,14 @@ class QueryPipeline:
         sql_retriever = self._get_sql_retriever(target_db_id)
         user_id = filters.get("user_id") if filters else None
 
-        # Same step as in query(): ask instead of guessing (off unless auto_clarify_apply is on for this database).
-        clarification = clarification_for(search_query, target_db_id) if effective_mode == "sql" else None
-        if clarification:
-            yield clarification
+        # Same step as in query(): decide what a question leaves open before any SQL is written.
+        decision = decide(search_query if answering_back else question, target_db_id) if effective_mode == "sql" else None
+        activate(decision.plan if decision else None)
+        if decision and decision.ask:
+            yield decision.ask
             yield QueryResult(
                 query=question,
-                answer=clarification,
+                answer=decision.ask,
                 model_used="clarification",
                 reasoning_task="clarification",
             )
@@ -980,6 +985,17 @@ def _cache_acl_signature(user_id: str | None) -> str:
 
     ids = sorted(e["document_id"] for e in IngestionRegistry().get_active(user_id=user_id))
     return f"{user_id}:{hashlib.sha1(','.join(ids).encode()).hexdigest()[:12]}"
+
+
+def _last_turn_was_clarification(history: list[dict] | None) -> bool:
+    """The assistant's latest turn was a question back to the user ("To answer this I need ..."): the next message answers it."""
+    for msg in reversed(history or []):
+        if msg.get("kind") == "ingestion" or msg.get("status") == "loading":
+            continue
+        if msg.get("role") == "user":
+            continue
+        return (msg.get("modelUsed") or msg.get("model_used")) == "clarification"
+    return False
 
 
 def _looks_like_followup(question: str) -> bool:

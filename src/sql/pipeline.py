@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.core.config import settings
 from src.core.db_client import run_readonly_query
+from src.sql.assume import plan_signature
 from src.sql.learning.pipeline_metrics import CURRENT_DB_ID
 from src.core.provider_client import ProviderRouter
 from src.sql.safety.column_registry import ColumnRegistry
@@ -182,7 +183,8 @@ class SQLRetriever:
         # database.  This lets an admin and an explicitly authorised user get
         # the identical fresh result for the same question while preserving
         # database isolation.
-        cache_key = (self.db_id, normalize_question_for_result_cache(query))
+        # With an assumption decided for this question (auto_assume_apply) the key also names it; otherwise the key is unchanged.
+        cache_key = (self.db_id, normalize_question_for_result_cache(query) + plan_signature())
         now = time.monotonic()
 
         cached = SQLRetriever._result_cache.get(cache_key)

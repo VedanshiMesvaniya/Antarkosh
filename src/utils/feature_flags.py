@@ -125,11 +125,12 @@ DB_FEATURE_FLAGS: tuple[str, ...] = (
     "auto_country_guard_apply",  # a country named in the question must be matched with a column that holds a country (shadow: logs); also adds the country-filter prompt line
     "auto_policy_glossary_apply",  # a term the policy glossary confirms (for example "QN") brings the table it names into schema retrieval (shadow: logs)
     "auto_clarify_apply",  # a question that leaves a value open ("a selected country") or uses a word the policy says to ask about is asked about, not guessed (shadow: logs)
+    "auto_assume_apply",  # an ambiguous word or an open date/period is not asked about: a safe reading is used and the answer says what was assumed (off: asks as auto_clarify_apply says)
 )
 
 # Flags that start OFF, for a new database and when added to an existing one. Everything else in DB_FEATURE_FLAGS starts on.
 OFF_BY_DEFAULT_FLAGS: frozenset[str] = frozenset(
-    {"auto_prompt_hints_apply", "auto_resync_apply", "auto_stale_chunk_cleanup", "auto_learning_apply", "auto_retrieval_apply", "auto_relationships_data_apply", "auto_schema_contract_apply", "auto_semantic_glossary_apply", "auto_soft_delete_evidence_apply", "auto_soft_delete_guard_apply", "auto_country_guard_apply", "auto_policy_glossary_apply", "auto_clarify_apply"}
+    {"auto_prompt_hints_apply", "auto_resync_apply", "auto_stale_chunk_cleanup", "auto_learning_apply", "auto_retrieval_apply", "auto_relationships_data_apply", "auto_schema_contract_apply", "auto_semantic_glossary_apply", "auto_soft_delete_evidence_apply", "auto_soft_delete_guard_apply", "auto_country_guard_apply", "auto_policy_glossary_apply", "auto_clarify_apply", "auto_assume_apply"}
 )
 
 # Databases pinned to their curated files: these flags are always False here,

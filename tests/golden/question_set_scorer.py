@@ -88,6 +88,15 @@ def _pair(pair: list[str]) -> frozenset[str]:
 
 def score_sql(checks: dict[str, Any], sql: str, dialect: str = "tsql") -> list[str]:
     """What is wrong with ``sql`` for these checks (an empty list means it passes)."""
+    alternatives = checks.get("alternatives")
+    if alternatives:  # the shared checks must pass, and so must at least one of the accepted routes
+        shared = score_sql({k: v for k, v in checks.items() if k != "alternatives"}, sql, dialect)
+        if shared:
+            return shared
+        tried = [score_sql(alt, sql, dialect) for alt in alternatives]
+        if any(not problems for problems in tried):
+            return []
+        return ["uses none of the accepted routes: " + " | ".join("; ".join(problems) for problems in tried)]
     try:
         facts = sql_facts(sql, dialect)
     except Exception as exc:  # noqa: BLE001 - unreadable SQL is a failure, not a crash

@@ -367,7 +367,7 @@ class Generator:
                     )
                     return QueryResult(
                         query=query,
-                        answer=direct_formatted,
+                        answer=_with_assumptions(direct_formatted, sql_payload),
                         citations=[],
                         model_used=f"fast_path/{qtype.value if hasattr(qtype, 'value') else str(qtype)}",
                         reasoning_task=task,
@@ -382,7 +382,7 @@ class Generator:
                     try:
                         messages = build_aggregate_micro_prompt(query, sql_table_md)
                         summary = await self._router.chat(task="micro_synthesis", messages=messages, max_tokens=150)
-                        answer = format_aggregate_fast_path(summary, sql_table_md)
+                        answer = _with_assumptions(format_aggregate_fast_path(summary, sql_table_md), sql_payload)
                         log_telemetry(
                             query_id="",
                             stage="micro_synthesis",
@@ -411,7 +411,7 @@ class Generator:
         if sql_table_md and not has_other_chunks and classify_query_intent(query) != EXPLANATION_QUERY:
             return QueryResult(
                 query=query,
-                answer=sql_table_md,
+                answer=_with_assumptions(sql_table_md, sql_payload),
                 citations=[],
                 model_used="sql/direct",
                 reasoning_task=task,
@@ -430,7 +430,7 @@ class Generator:
             if not doc_context:
                 return QueryResult(
                     query=query,
-                    answer=sql_table_md,
+                    answer=_with_assumptions(sql_table_md, sql_payload),
                     citations=[],
                     model_used="sql/direct",
                     reasoning_task=task,
@@ -488,7 +488,7 @@ Question: {query}"""
 
         return QueryResult(
             query=query,
-            answer=clean_answer,
+            answer=_with_assumptions(clean_answer, sql_payload),
             citations=citations,
             # The actual provider/model that answered (after any fallback), not
             # the task label — so provider selection and the "answered using"
@@ -579,7 +579,7 @@ Question: {query}"""
             if not is_empty_or_error:
                 intent = classify_query_intent(query)
                 if intent == LIST_QUERY:
-                    answer = format_list_fast_path(sql_table_md)
+                    answer = _with_assumptions(format_list_fast_path(sql_table_md), sql_payload)
                     yield answer
                     yield QueryResult(
                         query=query,
@@ -597,7 +597,7 @@ Question: {query}"""
                     try:
                         messages = build_aggregate_micro_prompt(query, sql_table_md)
                         summary = await self._router.chat(task="micro_synthesis", messages=messages, max_tokens=150)
-                        answer = format_aggregate_fast_path(summary, sql_table_md)
+                        answer = _with_assumptions(format_aggregate_fast_path(summary, sql_table_md), sql_payload)
                         yield answer
                         yield QueryResult(
                             query=query,
@@ -615,10 +615,11 @@ Question: {query}"""
                         logger.warning("Streaming micro-synthesis failed, falling back: %s", err)
 
         if sql_table_md and not has_other_chunks and classify_query_intent(query) != EXPLANATION_QUERY:
-            yield sql_table_md
+            answer = _with_assumptions(sql_table_md, sql_payload)
+            yield answer
             yield QueryResult(
                 query=query,
-                answer=sql_table_md,
+                answer=answer,
                 citations=[],
                 model_used="sql/direct",
                 reasoning_task=task,
@@ -637,10 +638,11 @@ Question: {query}"""
             doc_chunks_only = [c for c in context_chunks if c.chunk.chunk_type != ChunkType.SQL_RESULT]
             doc_context = _build_context(doc_chunks_only) if doc_chunks_only else ""
             if not doc_context:
-                yield sql_table_md
+                answer = _with_assumptions(sql_table_md, sql_payload)
+                yield answer
                 yield QueryResult(
                     query=query,
-                    answer=sql_table_md,
+                    answer=answer,
                     citations=[],
                     model_used="sql/direct",
                     reasoning_task=task,
@@ -670,6 +672,10 @@ Question: {query}"""
         # SQL-only reasoning route must stay reserved for SQL generation; document RAG uses synthesis.
         chat_task = "synthesis" if (is_feature_enabled("provider_routing_v2_enabled") or task == "reasoning") else (task or "synthesis")
 
+        assumptions_prefix = _assumptions_prefix(sql_payload)
+        if assumptions_prefix:
+            yield assumptions_prefix
+
         full_answer_parts = []
         async for chunk_text in self._router.chat_stream(
             task=chat_task,
@@ -696,6 +702,9 @@ Question: {query}"""
                 clean_answer = f"{clean_answer.rstrip()}\n\n{sql_table_md}"
             # Stream the SQL table chunk so streaming clients receive the live table
             yield f"\n\n{sql_table_md}\n\n"
+
+        if assumptions_prefix:
+            clean_answer = f"{assumptions_prefix}{clean_answer}"
 
         yield QueryResult(
             query=query,
@@ -976,8 +985,25 @@ _ANSWER_RULES = (
 )
 
 
+def _assumptions_prefix(sql_payload: dict[str, Any] | None) -> str:
+    """Leading ``Assumptions: ...`` paragraph when ``sql_payload`` carries assumptions, else ``""``."""
+    if not sql_payload:
+        return ""
+    notes = [str(n) for n in sql_payload.get("assumptions") or [] if str(n).strip()]
+    return ("Assumptions: " + " ".join(notes) + "\n\n") if notes else ""
+
+
+def _with_assumptions(answer: str, sql_payload: dict[str, Any] | None) -> str:
+    prefix = _assumptions_prefix(sql_payload)
+    return f"{prefix}{answer}" if prefix else answer
+
+
 def _database_result_sentence(sql_payload: dict[str, Any]) -> str:
-    """The one deterministic sentence that goes with a live database result. The rows themselves stay in ``sql_payload``."""
+    """The deterministic sentence that goes with a live database result, led by any assumptions made. The rows stay in ``sql_payload``."""
+    return _with_assumptions(_result_count_sentence(sql_payload), sql_payload)
+
+
+def _result_count_sentence(sql_payload: dict[str, Any]) -> str:
     count = sql_payload.get("row_count")
     if not isinstance(count, int) or isinstance(count, bool):
         count = len(sql_payload.get("rows") or [])

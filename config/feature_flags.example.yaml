@@ -50,6 +50,7 @@ db_defaults:
   auto_country_guard_apply: false
   auto_policy_glossary_apply: false
   auto_clarify_apply: false
+  auto_assume_apply: false
 
 db_features:
   _example_db:
@@ -80,6 +81,7 @@ db_features:
     auto_country_guard_apply: false
     auto_policy_glossary_apply: false
     auto_clarify_apply: false
+    auto_assume_apply: false
 
 # =============================================================================
 # FEATURE DESCRIPTIONS & USAGE GUIDE
@@ -234,3 +236,10 @@ db_features:
 #   about ("Ask which one is meant when a question mixes country with quantity") is asked about when the question uses the word on its own
 #   and mentions both things; the policy's own wording is used. Needs a re-sync so column_hints.json has policy_ambiguous_terms. Applies to
 #   questions answered from the database only. Off: it only logs what it would ask (clarify_shadow); nothing changes. Starts false.
+
+# auto_assume_apply:
+#   Asking is the last resort. With this on, an ambiguous word the policy flags (policy_ambiguous_terms) and a date, period or year the question
+#   leaves open ("a selected date range") are NOT asked about: the SQL writer is told what the policy says (or to include every value), and the
+#   answer starts with "Assumptions: ..." in business words (for example "supplier was read as supplier codes", "No date range was given, so every
+#   date is included"). Only values with no safe default (a country, a record number, a data source) are still asked about, if auto_clarify_apply
+#   is on. Optional plain names: databases/<db>/semantics/business_names.json. Off: behaves exactly as auto_clarify_apply says. Starts false.

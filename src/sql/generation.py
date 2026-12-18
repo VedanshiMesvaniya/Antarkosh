@@ -50,6 +50,7 @@ from src.sql.soft_delete_evidence import guard_error, soft_delete_guard
 from src.sql import country_guard
 from src.sql.safety.data_recency import data_recency_note
 from src.sql.safety.empty_result_classifier import classify_empty_result
+from src.sql.assume import assumption_notes
 from src.sql.safety.fanout import log_multiplied_totals
 from src.sql.safety.value_check import value_mismatch_note
 from src.utils.error_classification import classify_error
@@ -1102,6 +1103,9 @@ async def execute_with_retry(
             }
             if rows_capped:
                 sql_payload["row_count_capped"] = True  # only added when true: the real total is larger than row_count
+            notes = assumption_notes(sql, retriever._dialect.sqlglot_dialect, retriever.db_id)
+            if notes:
+                sql_payload["assumptions"] = notes  # only added when the question was answered on an assumption (auto_assume_apply)
             retriever.last_sql_payload = sql_payload
 
             chunk = Chunk(
@@ -1620,6 +1624,9 @@ async def execute_with_delta_repair(
             }
             if rows_capped:
                 sql_payload["row_count_capped"] = True  # only added when true: the real total is larger than row_count
+            notes = assumption_notes(current_sql, retriever._dialect.sqlglot_dialect, retriever.db_id)
+            if notes:
+                sql_payload["assumptions"] = notes  # only added when the question was answered on an assumption (auto_assume_apply)
             retriever.last_sql_payload = sql_payload
 
             chunk = Chunk(
