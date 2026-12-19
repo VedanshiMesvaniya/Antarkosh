@@ -50,6 +50,7 @@ from src.sql.soft_delete_evidence import guard_error, soft_delete_guard
 from src.sql import country_guard
 from src.sql.safety.data_recency import data_recency_note
 from src.sql.safety.empty_result_classifier import classify_empty_result
+from src.sql import policy_guard
 from src.sql.assume import assumption_notes
 from src.sql.safety.fanout import log_multiplied_totals
 from src.sql.safety.value_check import value_mismatch_note
@@ -1103,6 +1104,7 @@ async def execute_with_retry(
             }
             if rows_capped:
                 sql_payload["row_count_capped"] = True  # only added when true: the real total is larger than row_count
+            policy_guard.observe(sql, query, retriever._dialect.sqlglot_dialect, retriever.db_id)  # logs only; never changes the SQL or the answer
             notes = assumption_notes(sql, retriever._dialect.sqlglot_dialect, retriever.db_id)
             if notes:
                 sql_payload["assumptions"] = notes  # only added when the question was answered on an assumption (auto_assume_apply)
@@ -1624,6 +1626,7 @@ async def execute_with_delta_repair(
             }
             if rows_capped:
                 sql_payload["row_count_capped"] = True  # only added when true: the real total is larger than row_count
+            policy_guard.observe(current_sql, query, retriever._dialect.sqlglot_dialect, retriever.db_id)  # logs only; never changes the SQL or the answer
             notes = assumption_notes(current_sql, retriever._dialect.sqlglot_dialect, retriever.db_id)
             if notes:
                 sql_payload["assumptions"] = notes  # only added when the question was answered on an assumption (auto_assume_apply)

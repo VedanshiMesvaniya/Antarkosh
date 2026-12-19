@@ -10,7 +10,8 @@ named objects: a ``FROM (VALUES ...)`` table, or ``SELECT 'a', 'b' ... UNION ALL
 literal selects.  It never opens a database connection and never evaluates SQL.  Other
 ``policy_*`` views (such as ``policy_join_paths`` or ``policy_global_rules``) are left
 ignored. ``policy_glossary`` is read only for its CONFIRMED terms that name real catalog
-tables (see ``extract_policy_glossary``).
+tables (see ``extract_policy_glossary``). ``policy_sensitive_columns``, ``policy_table_facts``, ``policy_metric_definitions`` and
+``policy_column_semantics`` are read for what they describe (never for data); their text columns may be empty (``''`` or ``NULL``).
 
 The resulting small metadata records are validated against the generated catalog and
 are saved beside the existing generated column hints.  The prompt builder and approved
@@ -38,6 +39,19 @@ POLICY_JOIN_VIEW = "policy_confirmed_join_paths"
 POLICY_VALUE_ENCODING_VIEW = "policy_value_encodings"
 POLICY_COMPOSITE_JOIN_VIEW = "policy_confirmed_composite_join_paths"
 POLICY_GLOSSARY_VIEW = "policy_glossary"
+POLICY_SENSITIVE_KEY = "policy_sensitive_columns"
+POLICY_TABLE_FACTS_KEY = "policy_table_facts"
+POLICY_METRICS_KEY = "policy_metric_definitions"
+POLICY_COLUMN_SEMANTICS_KEY = "policy_column_semantics"
+POLICY_SENSITIVE_VIEW = "policy_sensitive_columns"
+POLICY_TABLE_FACTS_VIEW = "policy_table_facts"
+POLICY_METRICS_VIEW = "policy_metric_definitions"
+POLICY_COLUMN_SEMANTICS_VIEW = "policy_column_semantics"
+MAX_POLICY_SENSITIVE = 1_000
+MAX_POLICY_TABLE_FACTS = 1_500
+MAX_POLICY_METRICS = 500
+MAX_POLICY_COLUMN_SEMANTICS = 2_000
+MAX_FACT_FIELD_CHARS = 300  # these rows are kept small: they are read on every question
 MAX_POLICY_GLOSSARY_TERMS = 200
 MAX_GLOSSARY_TERM_CHARS = 60
 MAX_POLICY_COMPOSITE_JOINS = 200
@@ -68,6 +82,12 @@ _JOIN_VIEW_HEADER = _view_header_re(POLICY_JOIN_VIEW)
 _VALUE_ENCODING_VIEW_HEADER = _view_header_re(POLICY_VALUE_ENCODING_VIEW)
 _COMPOSITE_JOIN_VIEW_HEADER = _view_header_re(POLICY_COMPOSITE_JOIN_VIEW)
 _GLOSSARY_VIEW_HEADER = _view_header_re(POLICY_GLOSSARY_VIEW)
+_SENSITIVE_VIEW_HEADER = _view_header_re(POLICY_SENSITIVE_VIEW)
+_TABLE_FACTS_VIEW_HEADER = _view_header_re(POLICY_TABLE_FACTS_VIEW)
+_METRICS_VIEW_HEADER = _view_header_re(POLICY_METRICS_VIEW)
+_COLUMN_SEMANTICS_VIEW_HEADER = _view_header_re(POLICY_COLUMN_SEMANTICS_VIEW)
+# An empty cell: the word NULL, or CAST(NULL AS <type>) (a typed NULL, which is how SQL Server names an empty first column).
+_NULL_CELL = re.compile(r"(?:NULL|CAST\s*\(\s*NULL\s+AS\s+[^()]*(?:\([^()]*\))?\s*\))", re.IGNORECASE)
 _AMBIGUOUS_WORD = re.compile(r"\bambiguous\b", re.IGNORECASE)
 # "... Ask which one is meant when a question mixes country with quantity."  ->  ("country", "quantity")
 _ASK_WHEN_MIXES = re.compile(
@@ -148,25 +168,24 @@ def _top_level_rows(body: str) -> Iterable[str]:
         index += 1
 
 
-def _row_fields(row: str, expected_fields: int = 7) -> list[str] | None:
-    """Parse a fixed number of simple string literals from one policy row."""
+def _row_fields(row: str, expected_fields: int = 7, allow_empty: bool = False) -> list[str] | None:
+    """Parse a fixed number of simple string literals from one policy row.
+
+    ``allow_empty`` (off for every view read before) also accepts ``''``, ``NULL`` and ``CAST(NULL AS type)`` as an empty cell.
+    """
     fields: list[str] = []
-    token_start = 0
-    index = 0
-    while index <= len(row):
-        if index == len(row) or row[index] == ",":
-            token = row[token_start:index].strip()
-            match = re.fullmatch(r"(?:N)?'((?:''|[^'])*)'", token, flags=re.IGNORECASE | re.DOTALL)
-            if not match:
-                return None
-            value = match.group(1).replace("''", "'")
-            if not value or len(value) > MAX_FIELD_CHARS:
-                return None
-            fields.append(value)
-            token_start = index + 1
-        elif row[index] == "'":
-            index = _skip_quoted(row, index) - 1
-        index += 1
+    for raw_token in _split_top_level(row, ","):
+        token = raw_token.strip()
+        if allow_empty and _NULL_CELL.fullmatch(token):
+            fields.append("")
+            continue
+        match = re.fullmatch(r"(?:N)?'((?:''|[^'])*)'", token, flags=re.IGNORECASE | re.DOTALL)
+        if not match:
+            return None
+        value = match.group(1).replace("''", "'")
+        if (not value and not allow_empty) or len(value) > MAX_FIELD_CHARS:
+            return None
+        fields.append(value)
     return fields if len(fields) == expected_fields else None
 
 
@@ -228,17 +247,22 @@ def _split_top_level(text: str, separator: str) -> list[str]:
     return parts
 
 
-def _select_row_fields(select_text: str, expected_fields: int = 7) -> list[str] | None:
-    """Fixed literals of one ``SELECT 'a' AS x, 'b', ... [FROM dual]`` row, or None."""
+def _select_row_fields(select_text: str, expected_fields: int = 7, allow_empty: bool = False) -> list[str] | None:
+    """Fixed literals of one ``SELECT 'a' AS x, 'b', ... [FROM dual]`` row, or None (``allow_empty``: see ``_row_fields``)."""
     body = re.sub(r"^\s*SELECT\s+", "", select_text, count=1, flags=re.IGNORECASE)
     body = re.sub(r"\s+FROM\s+dual\s*$", "", body.strip(), flags=re.IGNORECASE)
     fields: list[str] = []
     for item in _split_top_level(body, ","):
+        if allow_empty:
+            null_item = re.sub(r"\s+AS\s+[\w`\"\[\]]+\s*$", "", item.strip(), flags=re.IGNORECASE)
+            if _NULL_CELL.fullmatch(null_item):
+                fields.append("")
+                continue
         match = _SELECT_ITEM.fullmatch(item.strip())
         if not match:
             return None
         value = match.group(1).replace("''", "'")
-        if not value or len(value) > MAX_FIELD_CHARS:
+        if (not value and not allow_empty) or len(value) > MAX_FIELD_CHARS:
             return None
         fields.append(value)
     return fields if len(fields) == expected_fields else None
@@ -248,8 +272,9 @@ def _view_row_fields(
     definition: str,
     header_re: re.Pattern[str] = _VIEW_HEADER,
     expected_fields: int = 7,
+    allow_empty: bool = False,
 ) -> Iterable[list[str]]:
-    """Fixed-width literal rows of the named policy view, whichever literal form it uses."""
+    """Fixed-width literal rows of the named policy view, whichever literal form it uses (``allow_empty``: see ``_row_fields``)."""
     for header in header_re.finditer(definition):
         end = _statement_end(definition, header.end())
         statement = definition[header.end():end]
@@ -260,12 +285,12 @@ def _view_row_fields(
         if _VALUES_START.search(query):
             for body in _values_bodies(query):
                 for raw_row in _top_level_rows(body):
-                    fields = _row_fields(raw_row, expected_fields)
+                    fields = _row_fields(raw_row, expected_fields, allow_empty)
                     if fields is not None:
                         yield fields
         else:
             for piece in _split_top_level(query, "UNION ALL"):
-                fields = _select_row_fields(piece, expected_fields)
+                fields = _select_row_fields(piece, expected_fields, allow_empty)
                 if fields is not None:
                     yield fields
 
@@ -612,12 +637,194 @@ def extract_policy_composite_joins(routines: Iterable[Routine], catalog: Catalog
     return joins
 
 
+_TABLE_KINDS = frozenset({"BUSINESS", "LOOKUP", "TRANSLATION", "BACKUP", "TEMP", "SYSTEM", "REPORT_SNAPSHOT"})
+_AGGREGATIONS = frozenset({"SUM", "COUNT", "AVG", "MIN", "MAX", "NONE"})
+_COLUMN_ROLES = frozenset({
+    "FILTER_DIMENSION", "GROUP_DIMENSION", "OUTPUT_LABEL", "FOREIGN_KEY", "MEASURE", "LIFECYCLE", "STATUS_CONTROL",
+})
+_TYPE_TOKEN = re.compile(r"[A-Z][A-Z0-9_]{0,39}")
+
+
+def _fact_text(value: str) -> str:
+    """One line of policy prose, bounded: these rows are read on every question."""
+    return " ".join(str(value or "").split())[:MAX_FACT_FIELD_CHARS]
+
+
+def _policy_view_rows(
+    routines: Iterable[Routine], view_name: str, header_re: re.Pattern[str], expected_fields: int
+) -> Iterable[tuple[str, list[str]]]:
+    """``(script name, fields)`` of every literal row of one named policy view. Empty cells are allowed."""
+    for routine in routines:
+        if not _defines_policy_target(routine, view_name) or not routine.definition:
+            continue
+        if not header_re.search(routine.definition):
+            continue
+        for fields in _view_row_fields(routine.definition, header_re, expected_fields=expected_fields, allow_empty=True):
+            yield routine.name, fields
+
+
+def extract_policy_sensitive_columns(routines: Iterable[Routine], catalog: CatalogIndex | None) -> list[dict[str, str]]:
+    """Read ``policy_sensitive_columns``: the columns the owner calls personal, financial, credential or confidential.
+
+    A row is ``{"table", "column", "category", "source"}``. A table or column the catalog does not have is dropped, and so is a
+    duplicate. Only the column's identity is kept: no value of any column is read here or anywhere else.
+    """
+    if catalog is None:
+        return []
+    rows: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for source, fields in _policy_view_rows(routines, POLICY_SENSITIVE_VIEW, _SENSITIVE_VIEW_HEADER, 3):
+        table_name, column, category = fields
+        table = catalog.resolve_table(table_name)
+        if table is None or not column or not catalog.has_column(table, column):
+            continue
+        key = (table.lower(), column.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append({
+            "table": table,
+            "column": column.lower(),
+            "category": re.sub(r"[^A-Z0-9_ ]", "", category.upper())[:40].strip() or "SENSITIVE",
+            "source": source,
+        })
+        if len(rows) >= MAX_POLICY_SENSITIVE:
+            break
+    return rows
+
+
+def extract_policy_table_facts(routines: Iterable[Routine], catalog: CatalogIndex | None) -> list[dict[str, str]]:
+    """Read ``policy_table_facts``: what kind of table each one is (business, lookup, backup, temporary, system ...).
+
+    A row is ``{"table", "table_kind", "primary_key", "usage_class", "note", "source"}``. ``table_kind`` must be one of the contract's
+    values, otherwise the row is dropped (never guessed). Unknown tables and duplicates are dropped.
+    """
+    if catalog is None:
+        return []
+    rows: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for source, fields in _policy_view_rows(routines, POLICY_TABLE_FACTS_VIEW, _TABLE_FACTS_VIEW_HEADER, 9):
+        table_name, table_kind, primary_key, _flags, _text_cols, _translation, _language, usage_class, note = fields
+        table = catalog.resolve_table(table_name)
+        kind = table_kind.strip().upper()
+        if table is None or kind not in _TABLE_KINDS or table.lower() in seen:
+            continue
+        seen.add(table.lower())
+        rows.append({
+            "table": table,
+            "table_kind": kind,
+            "primary_key": _fact_text(primary_key),
+            "usage_class": _fact_text(usage_class),
+            "note": _fact_text(note),
+            "source": source,
+        })
+        if len(rows) >= MAX_POLICY_TABLE_FACTS:
+            break
+    return rows
+
+
+def extract_policy_metric_definitions(routines: Iterable[Routine], catalog: CatalogIndex | None) -> list[dict[str, str]]:
+    """Read ``policy_metric_definitions``: how a column that may be totalled, ranked or averaged is to be measured.
+
+    A row is ``{"table", "column", "metric_name", "default_aggregation", "unit_column", "grain", "confidence", "evidence",
+    "query_hint", "source"}``. It is dropped when the table or column is not in the catalog, the aggregation or confidence is not a
+    contract value, or the metric has no name.
+    """
+    if catalog is None:
+        return []
+    rows: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for source, fields in _policy_view_rows(routines, POLICY_METRICS_VIEW, _METRICS_VIEW_HEADER, 9):
+        table_name, column, metric_name, aggregation, unit_column, grain, confidence, evidence, query_hint = fields
+        table = catalog.resolve_table(table_name)
+        aggregation = aggregation.strip().upper()
+        confidence = confidence.strip().upper()
+        if (
+            table is None
+            or not metric_name.strip()
+            or not column
+            or not catalog.has_column(table, column)
+            or aggregation not in _AGGREGATIONS
+            or confidence not in _CONFIDENCE
+        ):
+            continue
+        key = (table.lower(), column.lower(), metric_name.strip().lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append({
+            "table": table,
+            "column": column.lower(),
+            "metric_name": _fact_text(metric_name),
+            "default_aggregation": aggregation,
+            "unit_column": _fact_text(unit_column),
+            "grain": _fact_text(grain),
+            "confidence": confidence,
+            "evidence": _fact_text(evidence),
+            "query_hint": _fact_text(query_hint),
+            "source": source,
+        })
+        if len(rows) >= MAX_POLICY_METRICS:
+            break
+    return rows
+
+
+def extract_policy_column_semantics(routines: Iterable[Routine], catalog: CatalogIndex | None) -> list[dict[str, str]]:
+    """Read ``policy_column_semantics``: what a column means, as the owner wrote it (for example "Plant country field").
+
+    A row is ``{"table", "column", "semantic_type", "role", "confidence", "evidence", "note", "source"}``. It is dropped when the
+    table or column is not in the catalog, the confidence is not a contract value, the role (when given) is not a contract value, or
+    the semantic type is not a plain upper-case token.
+    """
+    if catalog is None:
+        return []
+    rows: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for source, fields in _policy_view_rows(routines, POLICY_COLUMN_SEMANTICS_VIEW, _COLUMN_SEMANTICS_VIEW_HEADER, 7):
+        table_name, column, semantic_type, role, confidence, evidence, note = fields
+        table = catalog.resolve_table(table_name)
+        semantic_type = semantic_type.strip().upper()
+        role = role.strip().upper()
+        confidence = confidence.strip().upper()
+        if (
+            table is None
+            or not column
+            or not catalog.has_column(table, column)
+            or confidence not in _CONFIDENCE
+            or (role and role not in _COLUMN_ROLES)
+            or (semantic_type and not _TYPE_TOKEN.fullmatch(semantic_type))
+        ):
+            continue
+        key = (table.lower(), column.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append({
+            "table": table,
+            "column": column.lower(),
+            "semantic_type": semantic_type,
+            "role": role,
+            "confidence": confidence,
+            "evidence": _fact_text(evidence),
+            "note": _fact_text(note),
+            "source": source,
+        })
+        if len(rows) >= MAX_POLICY_COLUMN_SEMANTICS:
+            break
+    return rows
+
+
 __all__ = [
     "MAX_COMPOSITE_COLUMNS",
+    "MAX_POLICY_COLUMN_SEMANTICS",
     "MAX_POLICY_COMPOSITE_JOINS",
     "MAX_POLICY_JOINS",
+    "MAX_POLICY_METRICS",
     "MAX_POLICY_ROWS",
+    "MAX_POLICY_SENSITIVE",
+    "MAX_POLICY_TABLE_FACTS",
     "POLICY_AMBIGUOUS_TERMS_KEY",
+    "POLICY_COLUMN_SEMANTICS_KEY",
     "POLICY_COMPOSITE_JOINS_KEY",
     "POLICY_COMPOSITE_JOIN_VIEW",
     "POLICY_GLOSSARY_KEY",
@@ -625,15 +832,22 @@ __all__ = [
     "POLICY_JOINS_KEY",
     "POLICY_JOIN_VIEW",
     "POLICY_MAPPINGS_KEY",
+    "POLICY_METRICS_KEY",
     "POLICY_PROCEDURE",
+    "POLICY_SENSITIVE_KEY",
+    "POLICY_TABLE_FACTS_KEY",
     "POLICY_VALUE_ENCODINGS_KEY",
     "POLICY_VALUE_ENCODING_VIEW",
     "POLICY_VIEW",
     "extract_policy_ambiguous_terms",
+    "extract_policy_column_semantics",
     "extract_policy_composite_joins",
     "extract_policy_glossary",
     "extract_policy_joins",
     "extract_policy_mappings",
+    "extract_policy_metric_definitions",
+    "extract_policy_sensitive_columns",
+    "extract_policy_table_facts",
     "extract_policy_value_encodings",
     "is_policy_view_script",
 ]

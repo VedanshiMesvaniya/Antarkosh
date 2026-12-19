@@ -19,7 +19,9 @@ A missing file, no match or any error means no plan and no note.
 
 Business names: ``databases/<db>/semantics/business_names.json`` (optional) maps tables and columns to plain words, for example
 ``{"tables": {"gen_supplier_master": "supplier master (company records)"}, "columns": {"gen_plant_master.country_name": "plant country"}}``.
-Without it, a table name is turned into words (``gen_supplier_codes`` -> ``supplier codes``).
+Without it, a table name is turned into words (``gen_supplier_codes`` -> ``supplier codes``). With ``auto_business_names_apply`` on, a name
+is first looked for in metadata the system already has (the policy glossary and column descriptions, the meaning cards, the catalog
+comments; see ``semantics/business_names.py``), and a name made from the raw name alone is shown with that raw name beside it.
 
 Origin: new (no previous file)
 """
@@ -47,6 +49,8 @@ from src.sql.clarify import (
     missing_value_prompts,
     policy_body,
 )
+from src.sql.semantics import business_names
+from src.sql.semantics.business_names import humanize
 from src.sql.semantics.policy_glossary import load_policy_ambiguous_terms, load_policy_glossary
 
 logger = logging.getLogger(__name__)
@@ -133,20 +137,24 @@ def _labels(db_id: str) -> dict[str, dict[str, str]]:
         return empty
 
 
-def humanize(name: str) -> str:
-    """``gen_supplier_codes`` -> ``supplier codes``: a short leading module prefix is dropped, underscores become spaces."""
-    tokens = [t for t in str(name).lower().split("_") if t]
-    if len(tokens) >= 3 and len(tokens[0]) <= 4:
-        tokens = tokens[1:]
-    return " ".join(tokens) or str(name)
-
-
 def table_label(db_id: str, table: str) -> str:
-    return _labels(db_id)["tables"].get(table.lower()) or humanize(table)
+    """A table in business words. A name in ``business_names.json`` always wins; then (flag on) the metadata the system has."""
+    named = _labels(db_id)["tables"].get(table.lower())
+    if named:
+        return named
+    if business_names.business_names_mode(db_id) == "apply":
+        return business_names.table_display(db_id, table)
+    return humanize(table)
 
 
 def column_label(db_id: str, table: str, column: str) -> str:
-    return _labels(db_id)["columns"].get(f"{table}.{column}".lower()) or humanize(column).replace("  ", " ")
+    """A column in business words, in the same order as ``table_label``."""
+    named = _labels(db_id)["columns"].get(f"{table}.{column}".lower())
+    if named:
+        return named
+    if business_names.business_names_mode(db_id) == "apply":
+        return business_names.column_display(db_id, table, column)
+    return humanize(column).replace("  ", " ")
 
 
 # ------------------------------------------------------------------------------------------------ before the SQL is written
@@ -323,10 +331,11 @@ def assumption_notes(sql: str, dialect: str, db_id: str) -> list[str]:
         tables, filtered, literals = _sql_facts(sql, dialect)
         notes: list[str] = []
         for param in plan.open_values:
-            dated = sorted(c for _, c in filtered if _is_dateish_column(c))
+            dated = sorted((c, t) for t, c in filtered if _is_dateish_column(c))
             if dated:
                 notes.append(
-                    f"No {param} was given, but the query filters on {humanize(dated[0])}. Say which {param} you want if that is not right."
+                    f"No {param} was given, but the query filters on {column_label(db_id, dated[0][1], dated[0][0])}. "
+                    f"Say which {param} you want if that is not right."
                 )
             else:
                 notes.append(f"No {param} was given, so {_everything(param)} are included.")

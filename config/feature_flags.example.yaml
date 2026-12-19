@@ -51,6 +51,8 @@ db_defaults:
   auto_policy_glossary_apply: false
   auto_clarify_apply: false
   auto_assume_apply: false
+  auto_business_names_apply: false
+  auto_policy_facts_apply: false
 
 db_features:
   _example_db:
@@ -82,6 +84,8 @@ db_features:
     auto_policy_glossary_apply: false
     auto_clarify_apply: false
     auto_assume_apply: false
+    auto_business_names_apply: false
+    auto_policy_facts_apply: false
 
 # =============================================================================
 # FEATURE DESCRIPTIONS & USAGE GUIDE
@@ -243,3 +247,20 @@ db_features:
 #   answer starts with "Assumptions: ..." in business words (for example "supplier was read as supplier codes", "No date range was given, so every
 #   date is included"). Only values with no safe default (a country, a record number, a data source) are still asked about, if auto_clarify_apply
 #   is on. Optional plain names: databases/<db>/semantics/business_names.json. Off: behaves exactly as auto_clarify_apply says. Starts false.
+
+# auto_business_names_apply:
+#   Notes shown to the user (for example "supplier was read as ...") name tables and columns in business words, found in metadata the system
+#   already has, in this order. Tables: the policy glossary term confirmed for that one table, then the catalog comment, then the table name
+#   turned into words. Columns: the policy's column description (policy_column_semantics), then the generated meaning card
+#   (semantics/column_dictionary.json, confidence high or medium), then the catalog comment, then the column name turned into words. A name made
+#   from the raw name alone is shown with the raw name beside it. A hand-written semantics/business_names.json still wins over all of these.
+#   Needs a re-sync so column_hints.json has policy_column_semantics. No data is read and no model is called. Off: names come from the table
+#   or column name alone, as before. Starts false.
+
+# auto_policy_facts_apply:
+#   Adds one short "Policy notes" block to the SQL writer's prompt, for the tables shown to it: the columns the policy lists as personal,
+#   financial or confidential (select one only when the question names it; no SELECT * on that table), the tables it lists as backup, temporary
+#   or system (prefer the application's own tables), and the CONFIRMED metric definitions that match the question (how to total or rank
+#   it). Names only: no value is read or sent. Needs a re-sync so column_hints.json has policy_sensitive_columns, policy_table_facts and
+#   policy_metric_definitions. Off: nothing is added; the final SQL is only checked and what the policy would have objected to is logged
+#   (policy_facts_shadow), which is how to measure it before turning it on. Nothing is ever blocked. Starts false.
