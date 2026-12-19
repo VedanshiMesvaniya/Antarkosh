@@ -16,7 +16,7 @@ import logging
 import re
 from typing import Any
 
-from src.sql import country_guard
+from src.sql import assume, country_guard, policy_guard
 from src.sql.intent import extract_analytical_intent
 from src.sql.knowledge.loaders import DEFAULT_DB_ID, get_knowledge_path
 from src.sql.schema_retrieval import extract_schema_table_names, format_scoped_relationships
@@ -1253,6 +1253,9 @@ Schema:
     system_prompt += policy_value_encodings_text
     # With auto_country_guard_apply on: candidate country columns, verified-route requirement, and any explicit policy storage mapping; "" otherwise.
     system_prompt += country_guard.country_filter_hint(db_id, query, {_bare_table_name(t) for t in shown_tables})
+    # With auto_policy_facts_apply on: the policy's sensitive columns, backup/temporary tables and metric definitions for the tables shown; "" otherwise.
+    system_prompt += policy_guard.policy_facts_hint(db_id, query, shown_tables)
+    system_prompt += assume.hint_block()  # decisions made before writing the query ("" unless auto_assume_apply decided something)
 
     if column_glossary:
         system_prompt += (

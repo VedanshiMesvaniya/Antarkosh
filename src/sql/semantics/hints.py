@@ -185,6 +185,10 @@ class HintsCollector:
         policy_composite_joins: list[dict[str, Any]] | None = None,
         policy_glossary: list[dict[str, Any]] | None = None,
         policy_ambiguous_terms: list[dict[str, Any]] | None = None,
+        policy_sensitive_columns: list[dict[str, str]] | None = None,
+        policy_table_facts: list[dict[str, str]] | None = None,
+        policy_metric_definitions: list[dict[str, str]] | None = None,
+        policy_column_semantics: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         keys = sorted(set(self.aliases) | set(self.params) | set(self.case_labels))
         rows: list[dict[str, Any]] = []
@@ -209,7 +213,16 @@ class HintsCollector:
             "stats": {"routines": self.routines, "routines_failed": self.failed, "columns": len(rows)},
             "columns": rows,
         }
-        if policy_mappings or policy_joins or policy_value_encodings or policy_composite_joins or policy_glossary or policy_ambiguous_terms:
+        extra_policy = {
+            "policy_sensitive_columns": policy_sensitive_columns,
+            "policy_table_facts": policy_table_facts,
+            "policy_metric_definitions": policy_metric_definitions,
+            "policy_column_semantics": policy_column_semantics,
+        }
+        if (
+            policy_mappings or policy_joins or policy_value_encodings or policy_composite_joins or policy_glossary
+            or policy_ambiguous_terms or any(extra_policy.values())
+        ):
             # The existing column-hints contract remains unchanged unless a local
             # policy script supplied validated static mappings or confirmed joins.
             doc["version"] = 2
@@ -231,6 +244,10 @@ class HintsCollector:
         if policy_ambiguous_terms:
             doc["policy_ambiguous_terms"] = policy_ambiguous_terms
             doc["stats"]["policy_ambiguous_terms"] = len(policy_ambiguous_terms)
+        for key, extra_rows in extra_policy.items():  # descriptions of columns and tables (names only), saved only when the policy has them
+            if extra_rows:
+                doc[key] = extra_rows
+                doc["stats"][key] = len(extra_rows)
         return doc
 
 

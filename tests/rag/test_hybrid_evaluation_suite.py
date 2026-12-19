@@ -239,7 +239,9 @@ def test_soft_delete_prompt_scoping():
     # Deleted query prompt rules
     deleted_rules = SQLRetriever._get_scoped_readability_rules("Show me deleted invoices for party X.", ["stock", "purchase", "party"])
     assert "EXPLICIT DELETED QUERY" in deleted_rules
-    assert "WHERE <alias>.deleted_at IS NOT NULL" in deleted_rules
+    # The prompt no longer hard-codes a marker column: it points at the exact condition supplied in the soft-delete section.
+    assert "exact deleted-record condition from the soft-delete section" in deleted_rules
+    assert "WHERE <alias>.deleted_at IS NOT NULL" not in deleted_rules
     assert "DELETED RECORDS" in deleted_rules
     
     # History query prompt rules

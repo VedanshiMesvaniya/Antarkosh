@@ -55,6 +55,11 @@ def clarify_mode(db_id: str) -> str:
         return "shadow"
 
 
+def is_range_value(param: str) -> bool:
+    """A date, period or year: a value that can safely be left open by including every one."""
+    return _DATE_WORDS.search(param or "") is not None
+
+
 def _forms(word: str) -> set[str]:
     base = word.strip().lower()
     forms = {base, f"{base}s", f"{base}es"}
@@ -131,11 +136,18 @@ def _sentences(text: str) -> list[str]:
     return [p.strip() for p in re.split(r"(?<=[.!?])\s+", text.strip()) if p.strip()]
 
 
-def ambiguous_term_prompts(
+def policy_body(row: dict[str, Any]) -> str:
+    """The policy's own explanation of an ambiguous word, without its "Ambiguous word." label and its "Ask ..." instruction."""
+    return " ".join(
+        sentence for sentence in _sentences(str(row.get("meaning", ""))) if not re.match(r"(?i)\s*(?:ambiguous\b|ask\b)", sentence)
+    )
+
+
+def ambiguous_matches(
     question: str, ambiguous_rows: list[dict[str, Any]], glossary_rows: list[dict[str, Any]] | None = None
-) -> list[str]:
-    """One question per ambiguous word the user used on its own while mixing the two things the policy names."""
-    prompts: list[str] = []
+) -> list[tuple[dict[str, Any], str]]:
+    """``[(policy row, the word used)]`` for each ambiguous word the user used on its own while mixing the two things the policy names."""
+    found: list[tuple[dict[str, Any], str]] = []
     longer = []
     for row in glossary_rows or []:
         for term in row.get("terms", []):
@@ -150,15 +162,19 @@ def ambiguous_term_prompts(
             alone = [s for s in spans if not any(ls <= s[0] and s[1] <= le and (le - ls) > (s[1] - s[0]) for ls, le in longer)]
             if not alone:
                 continue
-            body = " ".join(
-                sentence for sentence in _sentences(str(row.get("meaning", "")))
-                if not re.match(r"(?i)\s*(?:ambiguous\b|ask\b)", sentence)
-            )
-            prompts.append(
-                f'In this database "{term.strip()}" can mean more than one thing. {body} Which one do you mean?'.replace("  ", " ")
-            )
+            found.append((row, term.strip()))
             break
-    return prompts
+    return found
+
+
+def ambiguous_term_prompts(
+    question: str, ambiguous_rows: list[dict[str, Any]], glossary_rows: list[dict[str, Any]] | None = None
+) -> list[str]:
+    """One question per ambiguous word the user used on its own while mixing the two things the policy names."""
+    return [
+        f'In this database "{term}" can mean more than one thing. {policy_body(row)} Which one do you mean?'.replace("  ", " ")
+        for row, term in ambiguous_matches(question, ambiguous_rows, glossary_rows)
+    ]
 
 
 def build_message(ambiguous: list[str], missing: list[str]) -> str:
@@ -195,9 +211,12 @@ def clarification_for(question: str, db_id: str) -> str | None:
 
 __all__ = [
     "FLAG",
+    "ambiguous_matches",
     "ambiguous_term_prompts",
     "build_message",
     "clarification_for",
     "clarify_mode",
+    "is_range_value",
     "missing_value_prompts",
+    "policy_body",
 ]

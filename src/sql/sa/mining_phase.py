@@ -31,10 +31,14 @@ from src.sql.sa.routines import Routine
 from src.sql.semantics.hints import HintsCollector, write_hints
 from src.sql.semantics.policy_mappings import (
     extract_policy_ambiguous_terms,
+    extract_policy_column_semantics,
     extract_policy_composite_joins,
     extract_policy_glossary,
     extract_policy_joins,
     extract_policy_mappings,
+    extract_policy_metric_definitions,
+    extract_policy_sensitive_columns,
+    extract_policy_table_facts,
     extract_policy_value_encodings,
     is_policy_view_script,
 )
@@ -82,6 +86,15 @@ def mine_routines(
     return evidence
 
 
+def _optional_rows(extract: Any, routines: list[Routine], catalog: CatalogIndex | None) -> list[dict[str, Any]]:
+    """Rows of an optional policy view. These descriptions are extras: a failure to read one is logged and gives no rows."""
+    try:
+        return list(extract(routines, catalog))
+    except Exception as exc:  # noqa: BLE001 - the mining phase never fails because of an optional description
+        logger.warning("Policy view rows skipped (%s): %s", getattr(extract, "__name__", "extract"), exc)
+        return []
+
+
 async def run_mining_phase(
     *,
     db_id: str,
@@ -117,7 +130,15 @@ async def run_mining_phase(
     policy_composite_joins = extract_policy_composite_joins(routines, catalog)
     policy_glossary = extract_policy_glossary(routines, catalog)
     policy_ambiguous_terms = extract_policy_ambiguous_terms(routines, catalog)
-    if collector is not None or policy_mappings or policy_joins or policy_value_encodings or policy_composite_joins or policy_glossary or policy_ambiguous_terms:
+    policy_sensitive_columns = _optional_rows(extract_policy_sensitive_columns, routines, catalog)
+    policy_table_facts = _optional_rows(extract_policy_table_facts, routines, catalog)
+    policy_metric_definitions = _optional_rows(extract_policy_metric_definitions, routines, catalog)
+    policy_column_semantics = _optional_rows(extract_policy_column_semantics, routines, catalog)
+    if (
+        collector is not None or policy_mappings or policy_joins or policy_value_encodings or policy_composite_joins
+        or policy_glossary or policy_ambiguous_terms or policy_sensitive_columns or policy_table_facts
+        or policy_metric_definitions or policy_column_semantics
+    ):
         try:
             hints_doc = (collector or HintsCollector()).document(
                 db_id,
@@ -127,6 +148,10 @@ async def run_mining_phase(
                 policy_composite_joins=policy_composite_joins,
                 policy_glossary=policy_glossary,
                 policy_ambiguous_terms=policy_ambiguous_terms,
+                policy_sensitive_columns=policy_sensitive_columns,
+                policy_table_facts=policy_table_facts,
+                policy_metric_definitions=policy_metric_definitions,
+                policy_column_semantics=policy_column_semantics,
             )
             report["column_hints"] = {**hints_doc["stats"], "files": write_hints(db_id, hints_doc, databases_dir)}
         except Exception as exc:  # noqa: BLE001 - optional output: it can never fail the mining phase
